@@ -52,6 +52,14 @@ The issue's format (`name`, `description`, `servers[].server`, `servers[].databa
 - A listed server that isn't connected keeps a row with its databases (not tickable) and a **Connect…** button, which
   runs `File.ConnectObjectExplorer`: SSMS's own dialog, not pre-filled. The poll picks the server up once connected and
   ticks the list's databases on it. A listed database the server lacks is shown as "not on this server".
+- **Connect All** (shown while any server is unavailable) opens that same dialog for each in turn, never a silent
+  connect: there is nothing to pre-fill it with, and on #13 the reporter wanted unconnected servers left alone and
+  skipped, connected by hand (with Entra they may have to clear the token between servers). The next dialog opens
+  when the poll sees *any* server connect, so a server typed under another name still moves it on. A queued server that
+  connects by any route is dropped. It ends with Stop (the same button), a list load, the pane unloading, or 3 minutes
+  with nothing connecting (the likeliest reason is a cancelled dialog: cancelling one can't be told apart from a slow
+  sign-in). A modal dialog pumps messages and the poll ticks on inside it, so `_inConnectDialog` keeps it from opening
+  a second dialog from within the first.
 - **Reload is by file watcher, not by hooking the editor's save.** Open JSON opens the file in an SSMS tab; saving it
   there and editing it anywhere else both fire the watcher (debounced 400 ms: editors save in bursts). A save that
   doesn't parse keeps the list on screen and says why in the banner. Loading a list replaces the selection.
@@ -147,7 +155,8 @@ resources. Code-built UI (result tabs, banners) uses `SetResourceReference`. `Th
 
 ## Not yet observed in a running SSMS
 
-- `File.ConnectObjectExplorer` as the command name for the connect dialog.
+- `File.ConnectObjectExplorer` as the command name for the connect dialog, and whether `ExecuteCommand` returns only
+  once the dialog closes (Connect All is written to work either way).
 - F5 inside the pane: SSMS may take it before WPF sees it (the same open question as Schema Compare's F5).
 - Whether `WindowEvents.WindowActivated` hands over the query window's `Document` for every way of switching tabs.
 - Transaction mode end to end in the pane (the runner was only exercised from the scratch console), and whether the

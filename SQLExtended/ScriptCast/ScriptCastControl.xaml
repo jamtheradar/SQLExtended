@@ -102,6 +102,9 @@
                 <DockPanel DockPanel.Dock="Top" Margin="0,6,0,6">
                     <Button DockPanel.Dock="Right" Style="{StaticResource LinkButton}" Content="Refresh" Click="OnRefresh"
                             ToolTip="Re-read the servers in Object Explorer and their databases"/>
+                    <Button x:Name="ConnectAllButton" DockPanel.Dock="Right" Style="{StaticResource LinkButton}" Content="Connect All" Margin="0,0,8,0"
+                            Visibility="Collapsed" Click="OnConnectAll"
+                            ToolTip="Open the Object Explorer connect dialog for each server that isn't connected, one after another"/>
                     <StackPanel Orientation="Horizontal">
                         <Button Style="{StaticResource LinkButton}" Content="Select All" Click="OnSelectAll" ToolTip="Tick every database shown"/>
                         <Button Style="{StaticResource LinkButton}" Content="Clear All" Margin="4,0,0,0" Click="OnClearAll"/>

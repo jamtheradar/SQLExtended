@@ -77,7 +77,7 @@ public partial class ScriptCastControl : UserControl, IDisposable
         SQLExtendedSettings.Changed += OnSettingsChanged;
 
         Loaded += (_, _) => { RefreshServers(reloadDatabases: false); _poll.Start(); };
-        Unloaded += (_, _) => _poll.Stop();
+        Unloaded += (_, _) => { _poll.Stop(); _connectQueue.Clear(); };
         PreviewKeyDown += (_, e) =>
         {
             if (e.Key == Key.F5 && Keyboard.Modifiers == ModifierKeys.None) { e.Handled = true; OnCast(this, null); }
@@ -92,7 +92,9 @@ public partial class ScriptCastControl : UserControl, IDisposable
         if (!IsVisible) return;
         try
         {
+            int connectedBefore = _servers.Count(s => s.IsConnected);
             if (ServerKey(ObjectExplorerHelper.GetObjectExplorerServers()) != _lastServerKey) RefreshServers(reloadDatabases: false);
+            AdvanceConnectAll(anyConnected: _servers.Count(s => s.IsConnected) > connectedBefore);
         }
         catch (Exception ex)
         {
@@ -272,6 +274,7 @@ public partial class ScriptCastControl : UserControl, IDisposable
         }
 
         TargetsEmpty.Visibility = _servers.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+        UpdateConnectAllButton();
         UpdateTargetCount();
     }
 
@@ -319,18 +322,94 @@ public partial class ScriptCastControl : UserControl, IDisposable
     {
         ThreadHelper.ThrowIfNotOnUIThread();
         if ((sender as FrameworkElement)?.DataContext is not TargetServer server) return;
+        if (OpenConnectDialog(server.Name)) StatusText.Text = $"Connect to {server.Name} in the dialog. It is picked up here once Object Explorer has it.";
+    }
+
+    /// <summary>
+    /// SSMS's own connect dialog. It can't be pre-filled from here; the server is picked up by the poll once Object
+    /// Explorer has it, whatever name it was typed under, as long as it normalises to the same one.
+    /// </summary>
+    private bool OpenConnectDialog(string serverName)
+    {
+        ThreadHelper.ThrowIfNotOnUIThread();
+        // A modal dialog pumps messages, so the poll keeps ticking while it is open: _inConnectDialog stops Connect All
+        // from opening a second one from inside the first.
+        _inConnectDialog = true;
         try
         {
-            // SSMS's own connect dialog. It can't be pre-filled from here; the server is picked up by the poll once
-            // Object Explorer has it, whatever name it was typed under, as long as it normalises to the same one.
             (Package.GetGlobalService(typeof(EnvDTE.DTE)) as DTE2)?.ExecuteCommand("File.ConnectObjectExplorer");
-            StatusText.Text = $"Connect to {server.Name} in the dialog. It is picked up here once Object Explorer has it.";
+            return true;
         }
         catch (Exception ex)
         {
             Diagnostics.SQLExtendedLog.Warning("ScriptCast", "File.ConnectObjectExplorer failed", ex);
-            StatusText.Text = $"Could not open the connect dialog. Connect to {server.Name} in Object Explorer; it is picked up here once connected.";
+            StatusText.Text = $"Could not open the connect dialog. Connect to {serverName} in Object Explorer; it is picked up here once connected.";
+            return false;
         }
+        finally
+        {
+            _inConnectDialog = false;
+        }
+    }
+
+    // Connect All: the dialog for each unavailable server in turn. The next opens when the poll sees a server connect;
+    // nothing connecting for ConnectAllPatience (the dialog cancelled, most likely) ends it, as do Stop and a list load.
+    private static readonly TimeSpan ConnectAllPatience = TimeSpan.FromMinutes(3);
+    private readonly List<string> _connectQueue = new();
+    private int _connectTotal;
+    private DateTime _connectAsked;
+    private bool _inConnectDialog;
+
+    private void OnConnectAll(object sender, RoutedEventArgs e)
+    {
+        ThreadHelper.ThrowIfNotOnUIThread();
+        if (_connectQueue.Count > 0)
+        {
+            StopConnectAll("Connect All stopped.");
+            return;
+        }
+
+        _connectQueue.AddRange(_servers.Where(s => s.IsUnavailable).Select(s => s.Name));
+        _connectTotal = _connectQueue.Count;
+        if (_connectTotal > 0) ConnectNext();
+    }
+
+    private void ConnectNext()
+    {
+        ThreadHelper.ThrowIfNotOnUIThread();
+        _connectAsked = DateTime.UtcNow;
+        UpdateConnectAllButton();
+        string next = _connectQueue[0];
+        StatusText.Text = $"Connect to {next} in the dialog ({_connectTotal - _connectQueue.Count + 1} of {_connectTotal}). The next opens once Object Explorer has it.";
+        if (!OpenConnectDialog(next)) StopConnectAll(null);
+        _connectAsked = DateTime.UtcNow;   // again: if the dialog is modal, the time spent in it isn't waiting
+    }
+
+    /// <summary>Called by the poll: drops the queued servers now connected (by any route), and opens the next dialog once one has.</summary>
+    private void AdvanceConnectAll(bool anyConnected)
+    {
+        ThreadHelper.ThrowIfNotOnUIThread();
+        if (_connectQueue.Count == 0 || _inConnectDialog) return;
+        _connectQueue.RemoveAll(name => Find(name) is not { IsUnavailable: true });
+        if (_connectQueue.Count == 0) StopConnectAll($"Connect All done: {_connectTotal} server{Plural(_connectTotal)} connected or no longer listed.");
+        else if (anyConnected) ConnectNext();
+        else if (DateTime.UtcNow - _connectAsked > ConnectAllPatience)
+            StopConnectAll($"Connect All stopped: nothing connected in {ConnectAllPatience.TotalMinutes:0} minutes. {_connectQueue.Count} server{Plural(_connectQueue.Count)} still not connected.");
+        else UpdateConnectAllButton();
+    }
+
+    private void StopConnectAll(string status)
+    {
+        _connectQueue.Clear();
+        UpdateConnectAllButton();
+        if (status != null) StatusText.Text = status;
+    }
+
+    private void UpdateConnectAllButton()
+    {
+        bool active = _connectQueue.Count > 0;
+        ConnectAllButton.Content = active ? $"Stop connecting ({_connectTotal - _connectQueue.Count + 1} of {_connectTotal})" : "Connect All";
+        ConnectAllButton.Visibility = active || _servers.Any(s => s.IsUnavailable) ? Visibility.Visible : Visibility.Collapsed;
     }
 
     // ============================================================ Cast Lists
@@ -392,6 +471,7 @@ public partial class ScriptCastControl : UserControl, IDisposable
         OpenJsonButton.IsEnabled = true;
 
         // The list replaces the selection: everything cleared, unavailable rows from an earlier list dropped.
+        _connectQueue.Clear();
         foreach (var server in _servers.Where(s => !s.IsConnected).ToList()) _servers.Remove(server);
         foreach (var db in _servers.SelectMany(s => s.Databases)) db.IsChecked = false;
         foreach (var server in _servers.ToList()) ApplyListTo(server, tick: true);
