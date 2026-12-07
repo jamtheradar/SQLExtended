@@ -151,6 +151,13 @@
     looks like.
   -->
   <ItemGroup>
+    <Compile Include="..\SQLExtended\Localization\Loc.cs" Link="Localization\Loc.cs" />
+    <EmbeddedResource Include="..\SQLExtended\Localization\en.json" Link="Localization\en.json">
+      <LogicalName>SQLExtended.Localization.en.json</LogicalName>
+    </EmbeddedResource>
+    <EmbeddedResource Include="..\SQLExtended\Localization\zh-CN.json" Link="Localization\zh-CN.json">
+      <LogicalName>SQLExtended.Localization.zh-CN.json</LogicalName>
+    </EmbeddedResource>
     <Compile Include="..\SQLExtended\Search\JobStepMatch.cs" Link="Search\JobStepMatch.cs" />
     <Compile Include="..\SQLExtended\Search\JobStepSearchService.cs" Link="Search\JobStepSearchService.cs" />
     <Compile Include="..\SQLExtended\Cache\SearchTextMatcher.cs" Link="Cache\SearchTextMatcher.cs" />

@@ -1,6 +1,7 @@
-using System;
+﻿using System;
 using System.Runtime.InteropServices;
 using Microsoft.VisualStudio.Shell;
+using SQLExtended.Localization;
 
 namespace SQLExtended.History;
 
@@ -12,7 +13,7 @@ public sealed class SqlHistoryToolWindow : ToolWindowPane
 {
     public SqlHistoryToolWindow() : base(null)
     {
-        Caption = "SQL History";
+        Caption = Loc.Instance["History_ToolWindowCaption"];
         Content = new SqlHistoryControl();
     }
 }

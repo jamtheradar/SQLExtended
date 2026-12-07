@@ -1,9 +1,10 @@
-using SQLExtended.History.Models;
+﻿using SQLExtended.History.Models;
 using SQLExtended.Settings;
 using System;
 using System.Collections.Generic;
 using System.Security.Cryptography;
 using System.Text;
+using SQLExtended.Localization;
 
 namespace SQLExtended.History;
 
@@ -84,7 +85,7 @@ internal sealed class HistoryService : IDisposable
             {
                 CapturedAtUtc = DateTime.UtcNow,
                 DocumentPath = documentPath,
-                DocumentTitle = documentTitle ?? "(untitled)",
+                DocumentTitle = documentTitle ?? Loc.Instance["L_untitled_df31b6c2"],
                 ConnectionKey = connectionKey,
                 DatabaseName = databaseName,
                 TextHash = hash,
