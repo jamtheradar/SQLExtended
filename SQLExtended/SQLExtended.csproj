@@ -359,6 +359,12 @@
   <ItemGroup>
     <EmbeddedResource Include="Search\TsqlDarkHighlighting.xshd" />
     <EmbeddedResource Include="ScriptLibrary\CuratedScripts.json" />
+    <EmbeddedResource Include="Localization\en.json">
+      <LogicalName>SQLExtended.Localization.en.json</LogicalName>
+    </EmbeddedResource>
+    <EmbeddedResource Include="Localization\zh-CN.json">
+      <LogicalName>SQLExtended.Localization.zh-CN.json</LogicalName>
+    </EmbeddedResource>
   </ItemGroup>
 
   <!-- SchemaDialog.xaml is auto-discovered by UseWPF=true -->

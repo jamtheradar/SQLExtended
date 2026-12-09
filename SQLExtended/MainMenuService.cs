@@ -4,6 +4,7 @@ using Microsoft.VisualStudio.Shell;
 using Microsoft.VisualStudio.Shell.Interop;
 using System;
 using System.Collections.Generic;
+using SQLExtended.Localization;
 using System.ComponentModel.Design;
 using System.Linq;
 using Task = System.Threading.Tasks.Task;
@@ -149,7 +150,7 @@ internal static class MainMenuService
 
                 var button = (CommandBarButton)popup.CommandBar.Controls.Add(
                     MsoControlType.msoControlButton, Type.Missing, Type.Missing, Type.Missing, true);
-                button.Caption = item.Caption;
+                button.Caption = Loc.Instance.FromEnglish(item.Caption);
                 button.Style = MsoButtonStyle.msoButtonCaption;
                 // A runtime-built button shows no shortcut of its own, and the shortcut is how most of these are
                 // reached - without it the menu is where people never learn there is one.
@@ -201,15 +202,15 @@ internal static class MainMenuService
         {
             if (item.Caption == null)
                 continue;
-            rows.Add((item.Caption, Bound(item.CommandId)));
+            rows.Add((Loc.Instance.FromEnglish(item.Caption), Bound(item.CommandId)));
 
             if (item.CommandId == FormatWithCommand.FormatWithCommandId)
             {
                 var presets = Settings.SQLExtendedSettings.Load().GetFormatPresets();
                 for (int slot = 0; slot < FormatWithCommand.PresetSlots; slot++)
                 {
-                    string name = slot < presets.Count ? presets[slot].Name : "(no preset saved)";
-                    rows.Add(($"Format Preset {slot + 1} — {name}", Bound(FormatWithCommand.FormatPreset1CommandId + slot)));
+                    string name = slot < presets.Count ? presets[slot].Name : Loc.Instance["Menu_NoPresetSaved"];
+                    rows.Add((Loc.Instance.Format("Menu_FormatPreset", slot + 1, name), Bound(FormatWithCommand.FormatPreset1CommandId + slot)));
                 }
             }
         }

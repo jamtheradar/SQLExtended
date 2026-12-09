@@ -1,6 +1,7 @@
 ﻿<UserControl x:Class="SQLExtended.History.SqlHistoryControl"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
-             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:sqlxtheme="clr-namespace:SQLExtended.Theme"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:loc="clr-namespace:SQLExtended.Localization" xmlns:sqlxtheme="clr-namespace:SQLExtended.Theme"
              xmlns:avalonedit="http://icsharpcode.net/sharpdevelop/avalonedit"
              Background="{DynamicResource SqlxSurface}">
 
@@ -105,12 +106,12 @@
                      KeyDown="SearchTextBox_KeyDown"
                      TextChanged="SearchTextBox_TextChanged"/>
 
-            <Button Grid.Column="1" Content="Refresh"
+            <Button Grid.Column="1" Content="{loc:Loc L_Refresh_56e3badc}"
                     Style="{StaticResource ToolButton}"
                     Click="Refresh_Click"
                     Margin="4,0,0,0" Padding="10,4"/>
 
-            <Button Grid.Column="2" Content="Clear"
+            <Button Grid.Column="2" Content="{loc:Loc L_Clear_719ea396}"
                     Style="{StaticResource ToolButton}"
                     Click="Clear_Click"
                     Margin="4,0,0,0"/>
@@ -124,14 +125,14 @@
                 <ColumnDefinition Width="Auto"/>
             </Grid.ColumnDefinitions>
 
-            <TextBlock Grid.Column="0" Text="Show:" Foreground="{DynamicResource SqlxTextSubtle}" FontSize="12"
+            <TextBlock Grid.Column="0" Text="{loc:Loc L_Show_18163d49}" Foreground="{DynamicResource SqlxTextSubtle}" FontSize="12"
                        VerticalAlignment="Center" Margin="0,0,6,0"/>
             <ComboBox x:Name="DateFilterCombo" Grid.Column="1" Style="{StaticResource DarkCombo}"
                       SelectionChanged="DateFilterCombo_SelectionChanged">
-                <ComboBoxItem Content="Today"/>
-                <ComboBoxItem Content="Last 7 days" IsSelected="True"/>
-                <ComboBoxItem Content="Last 30 days"/>
-                <ComboBoxItem Content="All"/>
+                <ComboBoxItem Content="{loc:Loc L_Today_24345a14}"/>
+                <ComboBoxItem Content="{loc:Loc L_Last_7_days_df833fe8}" IsSelected="True"/>
+                <ComboBoxItem Content="{loc:Loc L_Last_30_days_6b329852}"/>
+                <ComboBoxItem Content="{loc:Loc L_All}"/>
             </ComboBox>
 
             <TextBlock x:Name="CountText" Grid.Column="2"
@@ -158,10 +159,10 @@
                      MouseDoubleClick="ResultsList_MouseDoubleClick">
                 <ListBox.ContextMenu>
                     <ContextMenu Background="{DynamicResource SqlxSurfaceRaised}" Foreground="{DynamicResource SqlxText}" BorderBrush="{DynamicResource SqlxBorderStrong}">
-                        <MenuItem Header="Open in new query window" Click="OpenInNewWindow_Click"/>
-                        <MenuItem Header="Copy to clipboard" Click="CopyText_Click"/>
+                        <MenuItem Header="{loc:Loc L_Open_in_new_query_window_d7bf736d}" Click="OpenInNewWindow_Click"/>
+                        <MenuItem Header="{loc:Loc L_Copy_to_clipboard_d8f482ed}" Click="CopyText_Click"/>
                         <Separator/>
-                        <MenuItem Header="Delete" Click="Delete_Click"/>
+                        <MenuItem Header="{loc:Loc L_Delete}" Click="Delete_Click"/>
                     </ContextMenu>
                 </ListBox.ContextMenu>
                 <ListBox.ItemTemplate>
@@ -227,17 +228,17 @@
                     </Grid.ColumnDefinitions>
                     <TextBlock x:Name="PreviewHeader"
                                Grid.Column="0"
-                               Text="Select a snapshot to view"
+                               Text="{loc:Loc History_SelectSnapshot}"
                                Foreground="{DynamicResource SqlxTextMuted}"
                                FontSize="11"
                                Padding="6,4"
                                VerticalAlignment="Center"
                                TextTrimming="CharacterEllipsis"/>
-                    <Button Grid.Column="1" Content="Open"
+                    <Button Grid.Column="1" Content="{loc:Loc L_Open_cf9b7706}"
                             Style="{StaticResource ToolButton}"
                             Click="OpenInNewWindow_Click"
                             Padding="8,2" Margin="0,2,4,2" FontSize="11"/>
-                    <Button Grid.Column="2" Content="Copy"
+                    <Button Grid.Column="2" Content="{loc:Loc L_Copy_af74f7c5}"
                             Style="{StaticResource ToolButton}"
                             Click="CopyText_Click"
                             Padding="8,2" Margin="0,2,4,2" FontSize="11"/>
@@ -264,7 +265,7 @@
         <!-- Row 3: status -->
         <TextBlock x:Name="StatusText" sqlxtheme:StatusFooter.Track="True"
                    Grid.Row="3"
-                   Text="Ready"
+                   Text="{loc:Loc L_Ready_20c7c552}"
                    Foreground="{DynamicResource SqlxTextMuted}"
                    FontSize="11"
                    VerticalAlignment="Center"
