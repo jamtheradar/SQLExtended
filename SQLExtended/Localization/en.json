@@ -22,6 +22,7 @@
   "L_Ready_20c7c552": "Ready",
   "Menu_ViewSchema": "View Schema",
   "Menu_OpenDefinition": "Open Definition",
+  "Menu_ExecuteCurrentStatement": "Execute Current Statement",
   "Menu_FormatSql": "Format SQL",
   "Menu_FormatSelection": "Format Selection",
   "Menu_FormatWith": "Format With...",

@@ -47,6 +47,7 @@
   <!-- The UPDATE/DELETE-without-WHERE check; the DTE hook beside it is not linked. -->
   <ItemGroup>
     <Compile Include="..\SQLExtended\Safety\UnsafeDmlAnalyzer.cs" Link="Safety\UnsafeDmlAnalyzer.cs" />
+    <Compile Include="..\SQLExtended\Execution\CurrentStatementFinder.cs" Link="Execution\CurrentStatementFinder.cs" />
   </ItemGroup>
 
   <!-- Include formatting source files directly to avoid VSIX dependencies -->

@@ -47,6 +47,7 @@ internal static class MainMenuService
         ("View Schema", 0x0100),
         ("Open Definition", 0x0110),
         ("Locate in Object Explorer", 0x0120),
+        ("Execute Current Statement", 0x0280),
         ("Format SQL", 0x0200),
         ("Format Selection", 0x0250),
         ("Format With...", 0x0260),
