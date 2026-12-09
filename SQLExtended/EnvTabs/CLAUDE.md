@@ -39,6 +39,10 @@ Things that are easy to get wrong here, all of which fail silently:
   RDT keys them), whereas an unsaved window is `SQLQuery1.sql` in every folder SSMS has ever used — so a
   name-only pattern hands one server's colour to another server's tab. The cost is that the pattern is what
   the tab's tooltip displays; correctness wins.
+- **One line per tab path, never one line per rule.** The group id is the hash of the line's text and the pinned
+  colour is keyed by that id. When a rule's tabs shared one alternation line, opening a tab rewrote it, so every
+  tab already open moved to a new id and showed the shell's hash colour until a re-pin landed (issue #22). A
+  path's line never changes while its tab is open, so each tab is pinned on its own (`ApplyColorsAsync`).
 - **The managed block is written first and foreign lines are preserved.** The shell seeds this file itself
   (`^.*\.cs$` and friends) and users may have added their own. First match wins, so a stray `^.*\.sql$`
   below ours is harmless while one above would swallow every query window.

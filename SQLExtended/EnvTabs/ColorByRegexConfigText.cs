@@ -42,24 +42,23 @@ internal static class ColorByRegexConfigText
     public const string EndMarker = "// <<< SQLExtended EnvTabs";
 
     /// <summary>
-    /// A regex matching exactly the given document paths and nothing else.
+    /// A regex matching exactly one document path and nothing else, or null for a blank path.
     ///
     /// Full paths, not file names. Two query windows always differ by path — that is how the running
     /// document table keys them — whereas an unsaved window is <c>SQLQuery1.sql</c> in every folder SSMS
     /// has ever used, so a name-only pattern would hand one server's colour to another server's tab. The
     /// cost is that this pattern is what the tab's tooltip displays; correctness wins.
+    ///
+    /// <para><b>One path per line, never an alternation of a group's paths.</b> The shell's group id is the hash of
+    /// the line's text, and the colour we pin is keyed by that id. With one line per rule, opening a tab changed the
+    /// line, so every tab already in the group moved to a new id whose colour was the shell's hash-derived one until a
+    /// re-pin landed (issue #22, "colours switch when I open a new query tab"). A line per path is never rewritten
+    /// while its tab is open, so its pinned colour stays put and only the new tab needs pinning.</para>
     /// </summary>
-    public static string BuildGroupPattern(IEnumerable<string> paths)
+    public static string BuildPathPattern(string path)
     {
-        var escaped = (paths ?? Enumerable.Empty<string>())
-            .Where(p => !string.IsNullOrWhiteSpace(p))
-            .Select(p => p.Trim())
-            .Distinct(StringComparer.OrdinalIgnoreCase)
-            .Select(Regex.Escape)
-            .ToList();
-
-        if (escaped.Count == 0) return null;
-        return "^(?:" + string.Join("|", escaped) + ")$";
+        if (string.IsNullOrWhiteSpace(path)) return null;
+        return "^(?:" + Regex.Escape(path.Trim()) + ")$";
     }
 
     /// <summary>
@@ -78,15 +77,20 @@ internal static class ColorByRegexConfigText
         var sb = new StringBuilder();
         sb.Append(BeginMarker).Append('\n');
 
+        var written = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var group in groups ?? Enumerable.Empty<EnvTabGroup>())
         {
-            string pattern = BuildGroupPattern(group?.Paths);
-            if (pattern == null) continue;
+            // A path already written for an earlier group would never match here anyway (first match wins).
+            var patterns = (group?.Paths ?? Enumerable.Empty<string>())
+                .Where(p => !string.IsNullOrWhiteSpace(p) && written.Add(p.Trim()))
+                .Select(BuildPathPattern)
+                .ToList();
+            if (patterns.Count == 0) continue;
 
             // The label goes in a comment rather than a regex comment group: it is only here so the file
             // is readable by a human, and anything inside the pattern would change the group id.
             sb.Append("// ").Append(Sanitize(group.Label)).Append(" — colour ").Append(group.ColorIndex).Append('\n');
-            sb.Append(pattern).Append('\n');
+            foreach (string pattern in patterns) sb.Append(pattern).Append('\n');
         }
 
         sb.Append(EndMarker).Append('\n');

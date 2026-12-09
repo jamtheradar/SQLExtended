@@ -25,7 +25,7 @@ public class EnvTabConfigTextTests
     [Fact]
     public void PatternMatchesTheWholePathAndNothingElse()
     {
-        string pattern = ColorByRegexConfigText.BuildGroupPattern(new[] { @"C:\Temp\SQLQuery1.sql" });
+        string pattern = ColorByRegexConfigText.BuildPathPattern(@"C:\Temp\SQLQuery1.sql");
         var regex = new System.Text.RegularExpressions.Regex(pattern, System.Text.RegularExpressions.RegexOptions.IgnoreCase);
 
         Assert.True(regex.IsMatch(@"C:\Temp\SQLQuery1.sql"));
@@ -38,19 +38,45 @@ public class EnvTabConfigTextTests
     {
         // A Windows path is full of backslashes; unescaped, "C:\t" is a tab and the pattern matches
         // nothing at all.
-        string pattern = ColorByRegexConfigText.BuildGroupPattern(new[] { @"C:\temp\a+b(1).sql" });
+        string pattern = ColorByRegexConfigText.BuildPathPattern(@"C:\temp\a+b(1).sql");
         var regex = new System.Text.RegularExpressions.Regex(pattern);
 
         Assert.True(regex.IsMatch(@"C:\temp\a+b(1).sql"));
     }
 
     [Fact]
-    public void EmptyGroupProducesNoPattern()
+    public void ABlankPathProducesNoPattern()
     {
         // "^(?:)$" would match the empty string and, worse, is a valid regex the shell would accept.
-        Assert.Null(ColorByRegexConfigText.BuildGroupPattern(Array.Empty<string>()));
-        Assert.Null(ColorByRegexConfigText.BuildGroupPattern(new[] { "  " }));
+        Assert.Null(ColorByRegexConfigText.BuildPathPattern(null));
+        Assert.Null(ColorByRegexConfigText.BuildPathPattern("  "));
+        Assert.DoesNotContain("^(?:)$", ColorByRegexConfigText.Merge("", new[] { Group("Prod", 3, "  ") }));
     }
+
+    [Fact]
+    public void OpeningATabLeavesTheLinesOfTheTabsAlreadyOpenUnchanged()
+    {
+        // Issue #22: the shell's group id is the hash of a line's text, and a pinned colour is keyed by it. When a
+        // group's paths shared one line, a new tab rewrote it and every sibling tab lost its colour.
+        string before = ColorByRegexConfigText.Merge("", new[] { Group("Prod", 3, @"C:\a.sql", @"C:\b.sql") });
+        string after = ColorByRegexConfigText.Merge(before, new[] { Group("Prod", 3, @"C:\a.sql", @"C:\b.sql", @"C:\c.sql") });
+
+        foreach (var line in PatternLines(before))
+            Assert.Contains(line, PatternLines(after));
+        Assert.Equal(3, PatternLines(after).Count);
+    }
+
+    [Fact]
+    public void APathIsWrittenOnceEvenIfTwoGroupsClaimIt()
+    {
+        string text = ColorByRegexConfigText.Merge("", new[] { Group("Highlight", 1, @"C:\a.sql"), Group("Prod", 3, @"C:\a.sql", @"C:\b.sql") });
+
+        Assert.Equal(2, PatternLines(text).Count);
+        Assert.True(text.IndexOf("Highlight", StringComparison.Ordinal) < text.IndexOf(@"a\.sql", StringComparison.Ordinal));
+    }
+
+    private static List<string> PatternLines(string text) =>
+        text.Replace("\r\n", "\n").Split('\n').Where(l => l.Length > 0 && !l.StartsWith("//")).ToList();
 
     [Fact]
     public void EveryLineIsFlushLeft_BecauseTheShellDiscardsItsOwnTrim()
