@@ -86,4 +86,41 @@ public class EntraTokenBrokerTests
         Assert.False(EntraTokenBroker.HasToken("mi-three.public.abc.database.windows.net"));
         Assert.Null(EntraTokenBroker.TryGetAccessTokenCallback("mi-three.public.abc.database.windows.net"));
     }
+
+    // Issue #10, second report: Object Explorer's servers come from SMO's connection string, which spells an MFA
+    // sign-in as Authentication=ActiveDirectoryInteractive - a method our SqlClient 7.x has no provider for.
+    private const string SmoMfaString = "Data Source=tcp:mi-four.public.abc.database.windows.net,3342;Initial Catalog=master;"
+                                      + "Authentication=ActiveDirectoryInteractive;User ID=someone@example.com;Application Name=SSMS";
+
+    [Fact]
+    public void AnInteractiveStringIsAdoptedCredentialFreeAndItsServerRemembered()
+    {
+        var adopted = new Microsoft.Data.SqlClient.SqlConnectionStringBuilder(EntraTokenBroker.Adopt(SmoMfaString));
+
+        Assert.Equal(Microsoft.Data.SqlClient.SqlAuthenticationMethod.NotSpecified, adopted.Authentication);
+        Assert.Equal("", adopted.UserID);
+        Assert.False(adopted.IntegratedSecurity);
+        Assert.Equal("tcp:mi-four.public.abc.database.windows.net,3342", adopted.DataSource);
+        Assert.Equal("master", adopted.InitialCatalog);
+        Assert.NotNull(EntraTokenBroker.TryGetAccessTokenCallback("mi-four.public.abc.database.windows.net"));
+    }
+
+    [Fact]
+    public void TheFactoryBorrowsSsmsSignInForAnInteractiveString()
+    {
+        using var connection = SqlConnectionFactory.Create(SmoMfaString.Replace("mi-four", "mi-five"));
+
+        Assert.NotNull(connection.AccessTokenCallback);
+        Assert.DoesNotContain("Authentication", connection.ConnectionString, System.StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Theory]
+    [InlineData("Data Source=box;Initial Catalog=master;Integrated Security=True")]
+    [InlineData("Data Source=box;Initial Catalog=master;User ID=sa;Password=secret")]
+    [InlineData("Data Source=box;Initial Catalog=master")]
+    public void ANonEntraStringIsLeftAlone(string connectionString)
+    {
+        Assert.Same(connectionString, EntraTokenBroker.Adopt(connectionString));
+        Assert.False(EntraTokenBroker.HasToken("box"));
+    }
 }
