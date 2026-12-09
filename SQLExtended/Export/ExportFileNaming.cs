@@ -35,8 +35,14 @@ internal static class ExportFileNaming
     /// <summary>Longest base name (before ".sql") we will write, to keep full paths inside MAX_PATH.</summary>
     private const int MaxBaseLength = 120;
 
-    public static bool IsTypeFolder(string folderName)
-        => !string.IsNullOrEmpty(folderName) && TypeFolders.Any(f => string.Equals(f, folderName, StringComparison.OrdinalIgnoreCase));
+    public static bool IsTypeFolder(string folderName) => IsTypeFolder(folderName, ExportLayout.SQLExtended);
+
+    /// <summary>The type folders a layout writes, and so the only folders a re-export in that layout may clean.</summary>
+    public static IReadOnlyList<string> TypeFoldersFor(ExportLayout layout)
+        => layout == ExportLayout.MssqlDump ? MssqlDumpLayout.TypeFolders : TypeFolders;
+
+    public static bool IsTypeFolder(string folderName, ExportLayout layout)
+        => !string.IsNullOrEmpty(folderName) && TypeFoldersFor(layout).Any(f => string.Equals(f, folderName, StringComparison.OrdinalIgnoreCase));
 
     /// <summary>
     /// Makes a single path segment safe for Windows: invalid characters become '_', and trailing dots and

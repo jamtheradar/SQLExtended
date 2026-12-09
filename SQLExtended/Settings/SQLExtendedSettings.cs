@@ -243,6 +243,14 @@ public sealed class SQLExtendedSettings
     /// </summary>
     public string LastSchemaExportFolder { get; set; } = "";
 
+    /// <summary>
+    /// The Schema Cache window's folder export layout: SQLExtended's own, or MSSQLDump's, so an export lines up file-for-file
+    /// with one from that tool (issue #21). Schema Compare's live sources and SchemaExporter always use SQLExtended's,
+    /// because they read the tree back by its folder names.
+    /// </summary>
+    [JsonConverter(typeof(StringEnumConverter))]
+    public Export.ExportLayout SchemaExportLayout { get; set; } = Export.ExportLayout.SQLExtended;
+
     // --- History ---
 
     /// <summary>Capture tab snapshots when text changes.</summary>

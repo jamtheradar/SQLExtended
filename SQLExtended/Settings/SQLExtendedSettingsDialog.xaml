@@ -409,6 +409,19 @@
                         <TextBlock Style="{StaticResource DimLabel}" Margin="0,4,0,0"
                                    Text="There is no key to decrypt with. Recovering the text means briefly ALTERing each object to a throwaway definition over a dedicated administrator connection (DAC) and rolling that back in the same batch, so nothing is ever left changed — but the ALTER does take a schema-modification lock and recompile the module, and it needs sysadmin. A remote server also needs 'remote admin connections' enabled; Azure SQL Database has no DAC at all. Each object is decrypted once per version, not on every cache refresh."/>
 
+                        <TextBlock Style="{StaticResource SectionHeader}" Text="Export to Folder"/>
+
+                        <StackPanel Orientation="Horizontal" Margin="0,4">
+                            <TextBlock Style="{StaticResource SettingLabel}" Text="Folder layout:"/>
+                            <!-- Order matches ExportLayout -->
+                            <ComboBox x:Name="CboSchemaExportLayout" Style="{StaticResource DarkCombo}" Width="200">
+                                <ComboBoxItem Content="SQLExtended"/>
+                                <ComboBoxItem Content="MSSQLDump-compatible"/>
+                            </ComboBox>
+                        </StackPanel>
+                        <TextBlock Style="{StaticResource DimLabel}"
+                                   Text="How the Schema Cache window's Export writes its files. SQLExtended: a folder per type (Stored Procedures), files named schema.name.sql. MSSQLDump-compatible: the folders, file names and file text MSSQLDump writes (sp, schema.name.StoredProcedure.sql, UTF-8 without a BOM), so an export from either tool compares file-for-file against the other. MSSQLDump's Install.sql is not written."/>
+
                         <TextBlock Style="{StaticResource SectionHeader}" Text="Object Explorer"/>
 
                         <CheckBox x:Name="ChkServerGrouping" Content="Group servers into folders by Registered Servers group"

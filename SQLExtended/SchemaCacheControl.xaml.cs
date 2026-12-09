@@ -618,18 +618,20 @@ public partial class SchemaCacheControl : UserControl
         }
 
         var settings = SQLExtendedSettings.Load();
+        var layout = settings.SchemaExportLayout;
+        string layoutNote = layout == Export.ExportLayout.MssqlDump ? " (MSSQLDump-compatible layout)" : "";
 
         string folder = PromptForFolder(
             folderPerDatabase
-                ? $"Export {databases.Count} cached database{(databases.Count == 1 ? "" : "s")} from {connectionKey} — one .sql file per object, in a folder per database."
-                : $"Export {connectionKey} / {databases[0]} — one .sql file per object, in a folder per object type.",
+                ? $"Export {databases.Count} cached database{(databases.Count == 1 ? "" : "s")} from {connectionKey} — one .sql file per object, in a folder per database{layoutNote}."
+                : $"Export {connectionKey} / {databases[0]} — one .sql file per object, in a folder per object type{layoutNote}.",
             settings.LastSchemaExportFolder);
 
         if (string.IsNullOrEmpty(folder)) return;
 
         bool clean = false;
         int existing;
-        try { existing = SchemaExportService.CountExistingScripts(folder); }
+        try { existing = SchemaExportService.CountExistingScripts(folder, layout); }
         catch { existing = 0; }
 
         if (existing > 0)
@@ -638,8 +640,8 @@ public partial class SchemaCacheControl : UserControl
             // folder compare would report them as present on both servers.
             var answer = MessageBox.Show(
                 $"{folder}\n\nalready holds {existing:N0} exported .sql file{(existing == 1 ? "" : "s")}.\n\n" +
-                "Delete them first so the export reflects the server exactly? Only .sql files inside SQLExtended's own " +
-                "type folders are removed — anything else in the folder is left alone.\n\n" +
+                "Delete them first so the export reflects the server exactly? Only .sql files inside the type folders this " +
+                "export writes are removed — anything else in the folder is left alone.\n\n" +
                 "Choosing No cancels the export.",
                 "Export schema to folder", MessageBoxButton.YesNo, MessageBoxImage.Warning);
 
@@ -665,12 +667,12 @@ public partial class SchemaCacheControl : UserControl
 
             try
             {
-                if (clean) SchemaExportService.DeleteExistingScripts(folder);
+                if (clean) SchemaExportService.DeleteExistingScripts(folder, layout);
 
                 result = SchemaExportService.ExportToFolder(
                     connStr, databases, folder, folderPerDatabase,
                     message => Dispatcher.BeginInvoke(new Action(() => { if (_exporting) StatusText.Text = message; })),
-                    ct);
+                    ct, layout);
             }
             catch (Exception ex)
             {

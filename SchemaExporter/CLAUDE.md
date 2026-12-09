@@ -5,7 +5,7 @@ of servers and commits the result to git. `README.md` covers setup and schedulin
 
 ## The exporter is linked, never copied
 
-`SchemaExportService.cs`, `ExportFileNaming.cs` and the three `Decryption/` files are `<Compile Include Link>`ed
+`SchemaExportService.cs`, `ExportFileNaming.cs`, `MssqlDumpLayout.cs` and the three `Decryption/` files are `<Compile Include Link>`ed
 from `SQLExtended/`. The history only has value if it can be folder-compared against an export someone takes by
 hand in SSMS. A copy would drift the first time either side changed. Read `SQLExtended/Export/CLAUDE.md`
 before changing what gets written. Every rule there (no volatile content, CRLF with a BOM, SMO's statement

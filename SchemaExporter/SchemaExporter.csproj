@@ -28,6 +28,8 @@
     <PackageReference Include="Microsoft.SqlServer.SqlManagementObjects" Version="181.37.1" />
     <PackageReference Include="Microsoft.Data.SqlClient" Version="7.1.1" />
     <PackageReference Include="Newtonsoft.Json" Version="13.0.4" />
+    <!-- For the linked Export/MssqlDumpLayout.cs (the MSSQLDump layout's schema-qualifying pass). -->
+    <PackageReference Include="Microsoft.SqlServer.TransactSql.ScriptDom" Version="180.140.0" />
     <!-- SqlClient's net8.0 build pulls in Pkcs 9.0.18, which has open advisories (NU1902/NU1903). Lift it to the patched 10.x line. -->
     <PackageReference Include="System.Security.Cryptography.Pkcs" Version="10.0.14" />
   </ItemGroup>
@@ -35,6 +37,7 @@
   <ItemGroup>
     <Compile Include="..\SQLExtended\Export\SchemaExportService.cs" Link="Linked\Export\SchemaExportService.cs" />
     <Compile Include="..\SQLExtended\Export\ExportFileNaming.cs" Link="Linked\Export\ExportFileNaming.cs" />
+    <Compile Include="..\SQLExtended\Export\MssqlDumpLayout.cs" Link="Linked\Export\MssqlDumpLayout.cs" />
     <Compile Include="..\SQLExtended\Decryption\ModuleDecryptionService.cs" Link="Linked\Decryption\ModuleDecryptionService.cs" />
     <Compile Include="..\SQLExtended\Decryption\EncryptedModuleCrypto.cs" Link="Linked\Decryption\EncryptedModuleCrypto.cs" />
     <Compile Include="..\SQLExtended\Decryption\DacConnectionFactory.cs" Link="Linked\Decryption\DacConnectionFactory.cs" />

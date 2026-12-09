@@ -59,6 +59,31 @@ runnability, decides every choice in it:
   export. Cancellation is reported on the result rather than thrown, so the caller can still say how much of
   the tree was written; the files on disk are real and the user has to be told about them.
 
+## The MSSQLDump layout (issue #21)
+
+Settings > Schema Cache > **Folder layout** switches the Schema Cache window's export to the layout MSSQLDump
+(github.com/magicprinc/mssqldump, a PowerShell exporter) writes, so the two tools' exports compare file-for-file. Every
+rule in `Export/MssqlDumpLayout.cs` is copied from its `Export-MssqlDump.ps1`, not chosen, and several deliberately
+break the rules above. Don't "fix" them to match the SQLExtended layout: the point is to match the other tool.
+
+- Folders `table`, `view`, `sp`, `udf`, `type` (table types *and* alias types), `seq`, `synonym`, `schema`, `trigger`.
+  Files `schema.name.SmoType.sql` (`dbo.GetOrders.StoredProcedure.sql`), with `~2` on the stem for a case-only
+  clash, decided by MSSQLDump's sort (case-sensitive, current culture: `foo` before `Foo`). Invalid characters become
+  `_` and nothing is trimmed or shortened, because MSSQLDump does neither.
+- UTF-8 **without** a BOM, no CRLF normalisation inside a definition, batches trimmed at the end only, `GO` after
+  each and no blank line between.
+- Its own scripting options (`BuildMssqlDumpOptions`): tables and views add full-text, XML and spatial indexes and data
+  compression, and every other type gets no DRI, indexes or triggers. So two scripters run, picked per object.
+- Unqualified names in `CREATE [OR ALTER]` procedures, views, functions and DML triggers get `[schema].`, parsed with
+  `TSql160Parser` as MSSQLDump does. Text the parser rejects is left alone. MSSQLDump retries one known
+  ScriptDom error (`WITH RECOMPILE` on `INSERT … EXEC`); this doesn't, so such a module stays unqualified here.
+- Not written: `Install.sql`, `Install.warnings.txt`, and MSSQLDump's xmlschema, rule, default, partition, fulltext
+  and securitypolicy folders, which this export doesn't script in either layout. A re-export cleans only the folders
+  its layout writes (`ExportFileNaming.TypeFoldersFor`), so it never deletes MSSQLDump's own files from those.
+- Only the window uses it. Schema Compare's live sources and SchemaExporter read the tree back by the SQLExtended
+  folder names, so they always pass the default. `MssqlDumpLayout.cs` is linked wherever `ExportFileNaming.cs` is,
+  which is why SchemaExporter now references ScriptDom.
+
 `Export/ExportFileNaming.cs` is deliberately free of SMO and I/O so the test project can link it
 (`SQLExtended.Tests/Export/ExportFileNamingTests.cs`). Its job is that no two objects collapse onto one
 file name: a case-sensitive collation allows both `[dbo].[Foo]` and `[dbo].[foo]`, names sanitize into each

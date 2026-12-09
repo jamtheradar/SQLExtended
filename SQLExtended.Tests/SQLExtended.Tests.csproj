@@ -270,6 +270,7 @@
   -->
   <ItemGroup>
     <Compile Include="..\SQLExtended\Export\ExportFileNaming.cs" Link="Export\ExportFileNaming.cs" />
+    <Compile Include="..\SQLExtended\Export\MssqlDumpLayout.cs" Link="Export\MssqlDumpLayout.cs" />
   </ItemGroup>
 
   <!--

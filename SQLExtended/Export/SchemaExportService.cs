@@ -152,6 +152,9 @@ internal static class SchemaExportService
     /// </summary>
     private static readonly Encoding ScriptEncoding = new UTF8Encoding(encoderShouldEmitUTF8Identifier: true);
 
+    /// <summary>UTF-8 without a BOM: what MSSQLDump writes. A BOM on one side only would differ in every file of the compare.</summary>
+    private static readonly Encoding MssqlDumpEncoding = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false);
+
     /// <summary>
     /// Exports one file per object into <paramref name="rootFolder"/>, in a subfolder per object type.
     ///
@@ -162,6 +165,9 @@ internal static class SchemaExportService
     ///
     /// Nothing volatile is written: no export timestamps, no row counts, no manifest. A file differs only
     /// when the object's definition differs.
+    ///
+    /// <paramref name="layout"/> <see cref="ExportLayout.MssqlDump"/> writes the folders, file names, text and encoding
+    /// MSSQLDump does (<see cref="MssqlDumpLayout"/>), so the two tools' exports compare file-for-file.
     /// </summary>
     public static SchemaFolderExportResult ExportToFolder(
         string connectionString,
@@ -169,7 +175,8 @@ internal static class SchemaExportService
         string rootFolder,
         bool folderPerDatabase,
         Action<string> progress = null,
-        CancellationToken ct = default)
+        CancellationToken ct = default,
+        ExportLayout layout = ExportLayout.SQLExtended)
     {
         if (string.IsNullOrEmpty(connectionString))
             throw new InvalidOperationException("No connection available for the selected server.");
@@ -183,7 +190,8 @@ internal static class SchemaExportService
         var server = new Server(new ServerConnection { ConnectionString = connectionString });
         PrepareServer(server);
 
-        var options = BuildScriptingOptions();
+        // In the MSSQLDump layout these are its table-and-view options; its other types get ScripterFor's second set.
+        var options = layout == ExportLayout.MssqlDump ? BuildMssqlDumpOptions(tableOrView: true) : BuildScriptingOptions();
 
         // PrefetchObjects off: CollectGroups has already prefetched every scripted type for the whole database
         // (db.PrefetchObjects), and the scripter is handed one object per call. Left on, it re-ran its own prefetch
@@ -226,7 +234,7 @@ internal static class SchemaExportService
                         : rootFolder;
 
                     progress?.Invoke($"Exporting {database}…");
-                    ExportDatabaseCore(db, folder, scripter, options, result, progress, connectionString, queries, ct);
+                    ExportDatabaseCore(db, folder, scripter, options, result, progress, connectionString, queries, layout, ct);
                 }
                 catch (OperationCanceledException) { throw; }
                 catch (Exception ex)
@@ -246,13 +254,24 @@ internal static class SchemaExportService
 
     private static void ExportDatabaseCore(
         Database db, string folder, Scripter scripter, ScriptingOptions options,
-        SchemaFolderExportResult result, Action<string> progress, string connectionString, QueryTally queries, CancellationToken ct)
+        SchemaFolderExportResult result, Action<string> progress, string connectionString, QueryTally queries, ExportLayout layout, CancellationToken ct)
     {
         var groups = CollectGroups(db, options, result, progress, ct);
         if (groups.Count == 0) return;
 
+        bool mssqlDump = layout == ExportLayout.MssqlDump;
         var encryptedTriggers = EncryptedTriggersByTable(db, result);
         Scripter tableScripter = null;   // triggers off, for the tables in encryptedTriggers; made on first use
+        Scripter otherScripter = null;   // MSSQLDump layout: its options for everything but tables and views; made on first use
+
+        // MSSQLDump scripts tables and views with DRI, indexes and triggers and every other type without them, which
+        // changes what a table type's file holds. The SQLExtended layout uses one set for everything.
+        Scripter ScripterFor(SqlSmoObject obj) => !mssqlDump || obj is Table or View
+            ? scripter
+            : otherScripter ??= new Scripter(db.Parent) { Options = BuildMssqlDumpOptions(tableOrView: false), PrefetchObjects = false };
+
+        // One name set per folder, not per group: the MSSQLDump layout puts both type groups in "type".
+        var usedNames = new Dictionary<string, HashSet<string>>(StringComparer.OrdinalIgnoreCase);
 
         // Resolved for the whole database up front: decryption opens a dedicated administrator connection,
         // of which the instance permits exactly one, so it is done once for every encrypted object here
@@ -265,20 +284,27 @@ internal static class SchemaExportService
         {
             ct.ThrowIfCancellationRequested();
 
-            string dir = Path.Combine(folder, group.Folder);
+            string dir = Path.Combine(folder, mssqlDump ? MssqlDumpLayout.FolderFor(group.Folder) : group.Folder);
             Directory.CreateDirectory(dir);
+
+            // MSSQLDump's order decides which of two names differing only in case gets the "~2", so it is followed here.
+            if (mssqlDump)
+                group.Objects.Sort((a, b) => { var (sa, na) = NameOf(a); var (sb, nb) = NameOf(b); return MssqlDumpLayout.CompareNames(sa, na, sb, nb); });
             progress?.Invoke($"Scripting {db.Name} — {group.Folder} ({group.Objects.Count:N0})…");
             var groupClock = System.Diagnostics.Stopwatch.StartNew();
             queries.Reset();
 
-            var used = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            if (!usedNames.TryGetValue(dir, out var used))
+                usedNames[dir] = used = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
             foreach (var obj in group.Objects)
             {
                 ct.ThrowIfCancellationRequested();
 
                 var (schema, name) = NameOf(obj);
-                string fileName = ExportFileNaming.UniqueFileName(used, schema, name);
+                string fileName = mssqlDump
+                    ? MssqlDumpLayout.FileName(used, schema, name, obj.GetType().Name)
+                    : ExportFileNaming.UniqueFileName(used, schema, name);
                 string filePath = Path.Combine(dir, fileName);
 
                 try
@@ -301,17 +327,24 @@ internal static class SchemaExportService
                             continue;
                         }
 
-                        script = EncryptedScript(definition);
+                        script = EncryptedScript(definition, layout);
                     }
                     else if (obj is Table table && encryptedTriggers.TryGetValue((table.Schema, table.Name), out var triggerNames))
                     {
-                        tableScripter ??= new Scripter(db.Parent) { Options = BuildScriptingOptions(triggers: false), PrefetchObjects = false };
-                        script = ScriptTableWithEncryptedTriggers(table, triggerNames, scripter, tableScripter, decrypted, result, $"{db.Name}/{group.Folder}/{name}");
+                        tableScripter ??= new Scripter(db.Parent)
+                        {
+                            Options = mssqlDump ? BuildMssqlDumpOptions(tableOrView: true, triggers: false) : BuildScriptingOptions(triggers: false),
+                            PrefetchObjects = false,
+                        };
+                        script = ScriptTableWithEncryptedTriggers(table, triggerNames, scripter, tableScripter, decrypted, result, $"{db.Name}/{group.Folder}/{name}", layout);
                     }
                     else
                     {
-                        script = ScriptOne(scripter, obj);
+                        script = ScriptOne(ScripterFor(obj), obj, layout);
                     }
+
+                    if (mssqlDump && MssqlDumpLayout.QualifiesModules(group.Folder) && !string.IsNullOrWhiteSpace(script))
+                        script = MssqlDumpLayout.QualifyModuleNames(script, schema);
 
                     if (string.IsNullOrWhiteSpace(script))
                     {
@@ -326,7 +359,7 @@ internal static class SchemaExportService
                     if (script.IndexOf(EncryptedModuleCrypto.SmoEncryptedMarker, StringComparison.OrdinalIgnoreCase) >= 0)
                         result.Warnings.Add($"{db.Name}/{group.Folder}/{name}: the script contains an encrypted object SMO could not transfer, so part of this file is a placeholder.");
 
-                    File.WriteAllText(filePath, script, ScriptEncoding);
+                    File.WriteAllText(filePath, script, mssqlDump ? MssqlDumpEncoding : ScriptEncoding);
                     result.FilesWritten++;
 
                     if (result.FilesWritten % 25 == 0)
@@ -398,8 +431,11 @@ internal static class SchemaExportService
     /// output is already stable across servers, and re-sorting it here would risk splitting a module's
     /// leading SET batches from its body for no gain.
     /// </summary>
-    private static string ScriptOne(Scripter scripter, SqlSmoObject obj)
+    private static string ScriptOne(Scripter scripter, SqlSmoObject obj, ExportLayout layout = ExportLayout.SQLExtended)
     {
+        if (layout == ExportLayout.MssqlDump)
+            return MssqlDumpLayout.Script(scripter.Script(new[] { obj }).Cast<string>());
+
         var sb = new StringBuilder();
 
         foreach (string statement in scripter.Script(new[] { obj }))
@@ -419,6 +455,42 @@ internal static class SchemaExportService
     /// Forces CRLF throughout. A definition stored with bare LFs would otherwise show up as a
     /// whole-file difference against the same definition stored with CRLFs.
     /// </summary>
+    /// <summary>
+    /// MSSQLDump's scripting options (<c>Export-MssqlDump.ps1</c>), for <see cref="ExportLayout.MssqlDump"/>. Tables and
+    /// views get DRI, indexes, triggers, the full-text, XML and spatial indexes and data compression; every other type gets
+    /// none of them. <paramref name="triggers"/> off is only for a table whose encrypted triggers are scripted separately.
+    /// </summary>
+    private static ScriptingOptions BuildMssqlDumpOptions(bool tableOrView, bool triggers = true)
+    {
+        var options = new ScriptingOptions
+        {
+            ScriptSchema = true,
+            ScriptData = false,
+            IncludeHeaders = false,
+            IncludeDatabaseContext = false,
+            ScriptDrops = false,
+            WithDependencies = false,
+            SchemaQualify = true,
+            SchemaQualifyForeignKeysReferences = true,
+            Permissions = false,
+            ExtendedProperties = true,
+            IncludeIfNotExists = false,
+        };
+
+        if (tableOrView)
+        {
+            options.DriAll = true;
+            options.Indexes = true;
+            options.Triggers = triggers;
+            options.FullTextIndexes = true;
+            options.XmlIndexes = true;
+            options.SpatialIndexes = true;
+            options.ScriptDataCompression = true;
+        }
+
+        return options;
+    }
+
     private static string NormalizeLineEndings(string text)
         => text.Replace("\r\n", "\n").Replace('\r', '\n').Replace("\n", "\r\n");
 
@@ -808,21 +880,26 @@ WHERE OBJECTPROPERTY(tr.object_id, 'IsEncrypted') = 1;";
     /// </summary>
     private static string ScriptTableWithEncryptedTriggers(
         Table table, HashSet<string> encryptedNames, Scripter scripter, Scripter tableScripter,
-        Dictionary<string, string> decrypted, SchemaFolderExportResult result, string where)
+        Dictionary<string, string> decrypted, SchemaFolderExportResult result, string where, ExportLayout layout = ExportLayout.SQLExtended)
     {
-        var sb = new StringBuilder(ScriptOne(tableScripter, table));
+        var sb = new StringBuilder(ScriptOne(tableScripter, table, layout));
 
         foreach (Trigger trigger in table.Triggers)
         {
             if (!encryptedNames.Contains(trigger.Name))
             {
-                sb.Append(ScriptOne(scripter, trigger));
+                sb.Append(ScriptOne(scripter, trigger, layout));
                 continue;
             }
 
             if (decrypted != null && decrypted.TryGetValue($"{table.Schema}.{trigger.Name}", out string definition))
             {
-                sb.Append(EncryptedScript(definition));
+                sb.Append(EncryptedScript(definition, layout));
+                if (layout == ExportLayout.MssqlDump)
+                {
+                    sb.Append(MssqlDumpLayout.Script(new[] { TriggerStateStatement(table, trigger) }));
+                    continue;
+                }
                 sb.AppendLine(TriggerStateStatement(table, trigger));
                 sb.AppendLine("GO");
                 sb.AppendLine();
@@ -853,8 +930,11 @@ WHERE OBJECTPROPERTY(tr.object_id, 'IsEncrypted') = 1;";
     /// and an export where one file says ALTER and its counterpart says CREATE is a difference the compare
     /// would report and nobody would want.
     /// </summary>
-    private static string EncryptedScript(string definition)
+    private static string EncryptedScript(string definition, ExportLayout layout = ExportLayout.SQLExtended)
     {
+        if (layout == ExportLayout.MssqlDump)
+            return MssqlDumpLayout.Script(new[] { EncryptedModuleCrypto.NormalizeToCreate(definition) });
+
         var sb = new StringBuilder();
         sb.AppendLine(NormalizeLineEndings(EncryptedModuleCrypto.NormalizeToCreate(definition).Trim()));
         sb.AppendLine("GO");
@@ -918,8 +998,8 @@ WHERE OBJECTPROPERTY(tr.object_id, 'IsEncrypted') = 1;";
     /// in <see cref="ExportFileNaming.TypeFolders"/> are looked at, at one or two levels down (the
     /// single-database and per-database layouts), so nothing else in the folder is ever counted.
     /// </summary>
-    public static int CountExistingScripts(string rootFolder)
-        => OwnedScriptFolders(rootFolder).Sum(dir => ScriptFilesIn(dir).Count);
+    public static int CountExistingScripts(string rootFolder, ExportLayout layout = ExportLayout.SQLExtended)
+        => OwnedScriptFolders(rootFolder, layout).Sum(dir => ScriptFilesIn(dir).Count);
 
     /// <summary>
     /// Deletes the .sql files of a previous export, then any folder that emptied as a result. Returns how
@@ -929,11 +1009,11 @@ WHERE OBJECTPROPERTY(tr.object_id, 'IsEncrypted') = 1;";
     /// folder compare would report them as objects present on both servers — the diff would be wrong in
     /// the one direction the tool is trusted for.
     /// </summary>
-    public static int DeleteExistingScripts(string rootFolder)
+    public static int DeleteExistingScripts(string rootFolder, ExportLayout layout = ExportLayout.SQLExtended)
     {
         int deleted = 0;
 
-        foreach (string dir in OwnedScriptFolders(rootFolder))
+        foreach (string dir in OwnedScriptFolders(rootFolder, layout))
         {
             foreach (string file in ScriptFilesIn(dir))
             {
@@ -951,14 +1031,14 @@ WHERE OBJECTPROPERTY(tr.object_id, 'IsEncrypted') = 1;";
         return deleted;
     }
 
-    private static List<string> OwnedScriptFolders(string rootFolder)
+    private static List<string> OwnedScriptFolders(string rootFolder, ExportLayout layout)
     {
         var folders = new List<string>();
         if (string.IsNullOrEmpty(rootFolder) || !Directory.Exists(rootFolder)) return folders;
 
         foreach (string dir in SafeGetDirectories(rootFolder))
         {
-            if (ExportFileNaming.IsTypeFolder(Path.GetFileName(dir)))
+            if (ExportFileNaming.IsTypeFolder(Path.GetFileName(dir), layout))
             {
                 folders.Add(dir);
                 continue;
@@ -967,7 +1047,7 @@ WHERE OBJECTPROPERTY(tr.object_id, 'IsEncrypted') = 1;";
             // Otherwise it may be a database folder from a per-database export.
             foreach (string sub in SafeGetDirectories(dir))
             {
-                if (ExportFileNaming.IsTypeFolder(Path.GetFileName(sub)))
+                if (ExportFileNaming.IsTypeFolder(Path.GetFileName(sub), layout))
                     folders.Add(sub);
             }
         }
