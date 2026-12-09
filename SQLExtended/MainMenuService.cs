@@ -209,8 +209,8 @@ internal static class MainMenuService
                 var presets = Settings.SQLExtendedSettings.Load().GetFormatPresets();
                 for (int slot = 0; slot < FormatWithCommand.PresetSlots; slot++)
                 {
-                    string name = slot < presets.Count ? presets[slot].Name : "(no preset saved)";
-                    rows.Add(($"Format Preset {slot + 1} — {name}", Bound(FormatWithCommand.FormatPreset1CommandId + slot)));
+                    string name = slot < presets.Count ? presets[slot].Name : Loc.Instance["Menu_NoPresetSaved"];
+                    rows.Add((Loc.Instance.Format("Menu_FormatPreset", slot + 1, name), Bound(FormatWithCommand.FormatPreset1CommandId + slot)));
                 }
             }
         }

@@ -132,7 +132,7 @@
                 <ComboBoxItem Content="{loc:Loc L_Today_24345a14}"/>
                 <ComboBoxItem Content="{loc:Loc L_Last_7_days_df833fe8}" IsSelected="True"/>
                 <ComboBoxItem Content="{loc:Loc L_Last_30_days_6b329852}"/>
-                <ComboBoxItem Content="All"/>
+                <ComboBoxItem Content="{loc:Loc L_All}"/>
             </ComboBox>
 
             <TextBlock x:Name="CountText" Grid.Column="2"
@@ -162,7 +162,7 @@
                         <MenuItem Header="{loc:Loc L_Open_in_new_query_window_d7bf736d}" Click="OpenInNewWindow_Click"/>
                         <MenuItem Header="{loc:Loc L_Copy_to_clipboard_d8f482ed}" Click="CopyText_Click"/>
                         <Separator/>
-                        <MenuItem Header="Delete" Click="Delete_Click"/>
+                        <MenuItem Header="{loc:Loc L_Delete}" Click="Delete_Click"/>
                     </ContextMenu>
                 </ListBox.ContextMenu>
                 <ListBox.ItemTemplate>
@@ -228,7 +228,7 @@
                     </Grid.ColumnDefinitions>
                     <TextBlock x:Name="PreviewHeader"
                                Grid.Column="0"
-                               Text="{loc:Loc L_Select_a_snapshot_to_view_b0c543a3}"
+                               Text="{loc:Loc History_SelectSnapshot}"
                                Foreground="{DynamicResource SqlxTextMuted}"
                                FontSize="11"
                                Padding="6,4"

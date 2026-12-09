@@ -206,9 +206,6 @@
   </ItemGroup>
 
   <ItemGroup>
-    <VSCTCompile Include="SsmsSchemaViewerPackage.zh-CN.vsct">
-      <ResourceName>Menus.ctmenu</ResourceName>
-    </VSCTCompile>
     <VSCTCompile Include="SsmsSchemaViewerPackage.vsct">
       <ResourceName>Menus.ctmenu</ResourceName>
     </VSCTCompile>
@@ -367,10 +364,6 @@
     </EmbeddedResource>
     <EmbeddedResource Include="Localization\zh-CN.json">
       <LogicalName>SQLExtended.Localization.zh-CN.json</LogicalName>
-    </EmbeddedResource>
-    <EmbeddedResource Update="Localization\VSPackage.zh-CN.resx">
-      <MergeWithCTO>true</MergeWithCTO>
-      <LogicalName>VSPackage.zh-CN.Resources</LogicalName>
     </EmbeddedResource>
   </ItemGroup>
 

@@ -31,6 +31,19 @@ public sealed class LocalizationTests
         new(@"\bSet(?:Status|StatusText|Busy|Idle)\w*\s*\(\s*\$?""(?<text>[^""\\]*)""", RegexOptions.Compiled),
         new(@"\.SetText\s*\(\s*\$?""(?<text>[^""\\]*)""", RegexOptions.Compiled),
         new(@"\b(?:Text|Caption|Header|Content|ToolTip|Title|Watermark|Label|Message)\s*=\s*\$?""(?<text>[^""\\]*)""", RegexOptions.Compiled),
+        // A branch of `x = cond ? "…" : "…"` or `a ?? "…"`: the assignment shape above sees only the condition. Whitespace
+        // before the operator keeps named arguments (`name: "…"`) out.
+        new(@"(?<=\s)(?:\?\??|:)\s+\$?""(?<text>[^""\\]*)""", RegexOptions.Compiled),
+    };
+
+    /// <summary>
+    /// Words a translation keeps in English: product names, and the SQL Server terms SSMS's own Chinese UI leaves as
+    /// they are. A catalogue value made of nothing else is not an untranslated copy, and a XAML caption made of
+    /// nothing else is not English left behind.
+    /// </summary>
+    private static readonly HashSet<string> KeptInEnglish = new(StringComparer.Ordinal)
+    {
+        "SQLExtended", "ScriptCast", "SSMS", "SQL", "T-SQL", "Always", "On", "IN", "INSERT", "ON", "Excel", "Entra",
     };
 
     [Fact]
@@ -153,12 +166,69 @@ public sealed class LocalizationTests
             {
                 string value = match.Groups["value"].Value;
                 if (value.StartsWith("{", StringComparison.Ordinal)) continue; // a markup extension: already localised
-                if (ReadsAsProse(value)) offenders.Add($"{Relative(path)}: \"{value}\"");
+                // Stricter than code: in a XAML display attribute even one word ("All", "Delete") is a caption.
+                if (HasEnglishWords(value)) offenders.Add($"{Relative(path)}: \"{value}\"");
             }
         }
 
         Assert.True(offenders.Count == 0, "XAML still carries hardcoded English:\n  " + string.Join("\n  ", offenders.Distinct()));
     }
+
+    /// <summary>
+    /// A Chinese entry copied from English unchanged passes every other check and shows English to a Chinese user, so
+    /// any copy that has a word other than the ones kept in English fails.
+    /// </summary>
+    [Fact]
+    public void No_chinese_entry_is_an_untranslated_copy_of_english()
+    {
+        Dictionary<string, string> en = ReadCatalogue("en");
+        string[] copies = ReadCatalogue("zh-CN")
+            .Where(pair => en.TryGetValue(pair.Key, out string english) && english == pair.Value && HasEnglishWords(pair.Value))
+            .Select(pair => $"{pair.Key}: \"{pair.Value}\"").OrderBy(line => line, StringComparer.Ordinal).ToArray();
+
+        Assert.True(copies.Length == 0, "zh-CN.json has entries still in English:\n  " + string.Join("\n  ", copies));
+    }
+
+    /// <summary>
+    /// Two keys for one English sentence get translated separately and drift apart, and one window then shows both: the
+    /// History preview header read "Select a snapshot to view" on load and "选择要查看的快照" after a selection was
+    /// cleared. The same sentence under two keys is fine while both translate it the same way.
+    /// </summary>
+    [Fact]
+    public void One_english_sentence_has_one_translation()
+    {
+        Dictionary<string, string> zh = ReadCatalogue("zh-CN");
+        string Chinese(string key) => zh.TryGetValue(key, out string value) ? value : "<missing>";
+
+        string[] drifted = ReadCatalogue("en").Where(pair => HasEnglishWords(pair.Value)).GroupBy(pair => pair.Value, StringComparer.Ordinal)
+            .Where(group => group.Select(pair => Chinese(pair.Key)).Distinct(StringComparer.Ordinal).Count() > 1)
+            .Select(group => $"\"{group.Key}\": " + string.Join(", ", group.Select(pair => $"{pair.Key} = {Chinese(pair.Key)}"))).ToArray();
+
+        Assert.True(drifted.Length == 0, "one English sentence, translated differently under different keys:\n  " + string.Join("\n  ", drifted));
+    }
+
+    [Theory]
+    [InlineData("zh-CN", "zh-CN")]
+    [InlineData("zh-Hans", "zh-CN")]
+    [InlineData("zh-Hans-CN", "zh-CN")]
+    [InlineData("zh-SG", "zh-CN")]
+    [InlineData("zh-CHS", "zh-CN")]
+    [InlineData("zh-TW", "en")]
+    [InlineData("zh-HK", "en")]
+    [InlineData("zh-Hant", "en")]
+    [InlineData("zh", "en")]
+    [InlineData("en-US", "en")]
+    [InlineData("de-DE", "en")]
+    [InlineData("", "en")]
+    [InlineData(null, "en")]
+    public void A_culture_name_reads_the_catalogue_written_for_it(string culture, string expected)
+    {
+        Assert.Equal(expected, SQLExtended.Localization.Loc.Normalize(culture));
+    }
+
+    /// <summary>A word of English (two or more Latin letters) that is not one of <see cref="KeptInEnglish"/>.</summary>
+    private static bool HasEnglishWords(string text) =>
+        Regex.Matches(text ?? string.Empty, @"[A-Za-z][A-Za-z\-]+").Cast<Match>().Any(word => !KeptInEnglish.Contains(word.Value));
 
     /// <summary>Two or more words of letters, which is what a sentence has and an identifier, keyword or path does not.</summary>
     private static bool ReadsAsProse(string text)
@@ -167,16 +237,12 @@ public sealed class LocalizationTests
         if (text.StartsWith("--", StringComparison.Ordinal) || text.StartsWith("/*", StringComparison.Ordinal)) return false;
         if (Regex.IsMatch(text, @"^[A-Za-z_][\w.]*$")) return false;                        // one token
         if (Regex.IsMatch(text, @"^(?:[A-Za-z]:\\|\\\\|https?://|\{|\$)")) return false;    // path, url, format
+        if (Regex.IsMatch(text, @"^[yMdHhmsfFtTzK\s:./,\-]+$")) return false;              // a date/time format string
         return Regex.Matches(text, @"[A-Za-z]{2,}").Count >= 2 && text.Contains(' ');
     }
 
     private static List<string> Placeholders(string text) =>
         Placeholder.Matches(text).Cast<Match>().Select(m => m.Value).OrderBy(v => v, StringComparer.Ordinal).ToList();
-
-    /// <summary>
-
-
-
 
     private static Dictionary<string, string> ReadCatalogue(string language)
     {

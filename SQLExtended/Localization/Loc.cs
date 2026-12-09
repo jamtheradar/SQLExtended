@@ -93,14 +93,34 @@ public sealed class Loc
 
         return _fromEnglish.TryGetValue(english, out string result) ? result : english;
     }
+
+    /// <summary>
+    /// Never throws. The instance is a <see cref="Lazy{T}"/>, which caches a constructor's exception for good, so a
+    /// catalogue that failed to load once (a stray comma in a translation) would take the main menu and every
+    /// localised window down for the session. An unreadable translation falls back to English, and an unreadable
+    /// English leaves every lookup returning its key.
+    /// </summary>
     private void LoadLanguage(string language)
     {
-        _fallback = ReadStrings(English);
-        _current = language == English ? _fallback : ReadStrings(language);
+        _fallback = TryReadStrings(English);
+        _current = language == English ? _fallback : TryReadStrings(language);
         Language = language;
     }
 
-    private static Dictionary<string, string> ReadStrings(string language)
+    private static Dictionary<string, string> TryReadStrings(string language)
+    {
+        try
+        {
+            return ReadStrings(language);
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Debug.WriteLine($"[SQLExtended] Loc: could not load the {language} catalogue: {ex}");
+            return new Dictionary<string, string>(StringComparer.Ordinal);
+        }
+    }
+
+    internal static Dictionary<string, string> ReadStrings(string language)
     {
         Assembly assembly = typeof(Loc).Assembly;
         string resourceName = ResourcePrefix + language + ".json";
@@ -119,28 +139,44 @@ public sealed class Loc
     }
 
     /// <summary>
-    /// SSMS runs on the language pack the user installed, which is <see cref="CultureInfo.CurrentUICulture"/>.
-    /// The other two are only reached when a shell reports no UI culture at all.
+    /// SSMS runs on the language pack the user installed, which is <see cref="CultureInfo.CurrentUICulture"/>, and
+    /// that alone decides. <see cref="CultureInfo.CurrentCulture"/> is the Windows regional format and
+    /// <see cref="CultureInfo.InstalledUICulture"/> the language Windows was installed in: an English SSMS on a
+    /// machine with Chinese regional settings is still an English SSMS, and its shell menus stay English, so ours
+    /// must too. The other two are only asked when the shell reports no UI culture at all.
     /// </summary>
     private static string ResolveInitialLanguage()
     {
-        foreach (CultureInfo culture in new[] { CultureInfo.CurrentUICulture, CultureInfo.CurrentCulture, CultureInfo.InstalledUICulture })
+        CultureInfo ui = CultureInfo.CurrentUICulture;
+        if (ui != null && !string.IsNullOrEmpty(ui.Name)) return Normalize(ui.Name);
+
+        foreach (CultureInfo culture in new[] { CultureInfo.CurrentCulture, CultureInfo.InstalledUICulture })
         {
-            string language = Normalize(culture?.Name);
-            if (language != English) return language;
+            if (culture != null && !string.IsNullOrEmpty(culture.Name)) return Normalize(culture.Name);
         }
 
         return English;
     }
 
     /// <summary>
-    /// A culture name to a file we ship. Every Chinese culture is the same catalogue — <c>zh-Hans</c> from a
-    /// language pack, <c>zh-CN</c> from a machine that says so — and anything else is English until its own file
-    /// exists.
+    /// A culture name to a file we ship. Every Simplified Chinese culture is the same catalogue — <c>zh-Hans</c> from
+    /// a language pack, <c>zh-CN</c> or <c>zh-SG</c> from a machine that says so. Traditional Chinese (<c>zh-Hant</c>,
+    /// <c>zh-TW</c>, <c>zh-HK</c>, <c>zh-MO</c>) is English until it has its own file: Simplified text would be no
+    /// better for those readers, and the shell would show them the English command table beside it.
     /// </summary>
-    private static string Normalize(string language)
+    internal static string Normalize(string language)
     {
         if (string.IsNullOrWhiteSpace(language)) return English;
-        return language.Trim().StartsWith("zh", StringComparison.OrdinalIgnoreCase) ? SimplifiedChinese : English;
+
+        // The name itself, not CultureInfo.Parent: the parent chain differs between .NET versions (zh-CN → zh-CHS → zh
+        // on .NET Framework) and ends at "zh" for Traditional cultures too. zh-Hans-CN and the like match by prefix.
+        string name = language.Trim();
+        foreach (string simplified in new[] { "zh-Hans", "zh-CN", "zh-SG", "zh-CHS" })
+        {
+            if (name.Equals(simplified, StringComparison.OrdinalIgnoreCase) || name.StartsWith(simplified + "-", StringComparison.OrdinalIgnoreCase))
+                return SimplifiedChinese;
+        }
+
+        return English;
     }
 }

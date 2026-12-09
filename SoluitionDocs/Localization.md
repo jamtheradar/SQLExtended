@@ -9,17 +9,19 @@ no language setting, because the SSMS language pack already is that setting.
 |---|---|---|
 | Window and control text | `SQLExtended/Localization/en.json`, `zh-CN.json` | `Loc.Instance["Key"]` in code, `{loc:Loc Key}` in XAML |
 | Messages, status lines with values | same catalogues, with `{0}` placeholders | `Loc.Instance.Format("Key", value)` |
-| Menu, toolbar and shortcut text | `SsmsSchemaViewerPackage.zh-CN.vsct` | the shell merges it into a satellite `Menus.ctmenu` |
 | The top-level menu the code builds | the same catalogue | `Loc.Instance.FromEnglish(caption)` |
 
 Both catalogues are `EmbeddedResource`s, so a build cannot ship without them. The key is derived from the English
-text (`L_<slug>_<sha1 of the text>[0..8]`), which is why the same sentence shares one entry everywhere and a
-duplicate translation cannot appear under two keys.
+text (`L_<slug>_<sha1 of the text>[0..8]`) or names what it is for (`History_Count`). Prefer one key per
+English sentence: two keys for the same sentence get translated apart and one window ends up showing both, so
+`LocalizationTests.One_english_sentence_has_one_translation` fails when their translations differ.
 
 ## What a lookup does
 
-`Loc` loads `zh-CN.json` when the UI culture is Chinese (`zh-Hans` and `zh-CN` are the same file — a language pack
-may report either) and `en.json` for everything else, then:
+`Loc` loads `zh-CN.json` when the shell's UI culture (`CultureInfo.CurrentUICulture`) is Simplified Chinese —
+`zh-Hans`, `zh-CN`, `zh-SG`; a language pack may report any of them — and `en.json` for everything else, Traditional
+Chinese included until it has its own file. The Windows regional format (`CurrentCulture`) does not count: an
+English SSMS on a machine with Chinese regional settings stays English, like the shell around it. Then:
 
 1. the loaded language's entry for the key;
 2. English's entry for the same key;
@@ -45,8 +47,19 @@ Placeholders are positional and the translation may reorder them; it must not dr
 ## Adding a language
 
 Add `<code>.json` to `SQLExtended/Localization`, list it in `SQLExtended.csproj` as an `EmbeddedResource` with
-`LogicalName="SQLExtended.Localization.<code>.json"`, and teach `Loc.Normalize` which cultures read it. Command
-tables need `<code>.vsct` plus a `<code>.resx` carrier — see the `zh-CN` pair.
+`LogicalName="SQLExtended.Localization.<code>.json"`, and teach `Loc.Normalize` which cultures read it.
+
+## The command table stays English, for now
+
+The right-click menus, their tooltips and the command names under Tools > Options > Keyboard come from
+`SsmsSchemaViewerPackage.vsct`, which is not translated. The top-level SQLExtended menu is not affected: SSMS 22 shows
+the one `MainMenuService` builds in code, and that goes through the catalogue.
+
+A translated `.vsct` was tried in the first localization pull request and taken out. The VSSDK will not build a
+neutral `Menus.ctmenu` and a `zh-CN` one side by side (`VSSDK1006: Two cto files have the same resource name`); the
+documented pattern makes every table culture-specific, English included, which takes the menus away from SSMS in any
+language without a table of its own. It also meant a second 1000-line copy of the command table to keep in step with
+every new command. Doing it properly needs a way round both, and a Chinese SSMS to check it on.
 
 ## What is deliberately not translated
 
@@ -59,7 +72,7 @@ tables need `<code>.vsct` plus a `<code>.resx` carrier — see the `zh-CN` pair.
 ## Where the migration stands
 
 This branch starts with the History window, the code-built main menu and the History tool window's
-caption. `LocalizationTests.No_user_visible_text_is_left_in_code` and
+caption. `No_chinese_entry_is_an_untranslated_copy_of_english` checks every entry already. `LocalizationTests.No_user_visible_text_is_left_in_code` and
 `No_english_is_left_in_xaml_display_attributes` only inspect files that already reference the catalogue
 (`Loc.Instance` / `loc:Loc`), so a window that has not been converted yet is not reported; converting it
 brings it under the guard. The last window converted flips both tests to the whole tree.

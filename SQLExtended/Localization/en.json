@@ -8,6 +8,13 @@
   "History_DeleteError": "Delete error: {0}",
   "History_OpenError": "Open error: {0}",
   "History_PreviewError": "-- Error: {0}",
+  "History_PreviewHeader": "{0} — {1}",
+  "History_StatusDatabase": "DB: {0}",
+  "History_Disabled": "History disabled or not initialized.",
+  "L_All": "All",
+  "L_Delete": "Delete",
+  "Menu_FormatPreset": "Format Preset {0} — {1}",
+  "Menu_NoPresetSaved": "(no preset saved)",
   "L_Refresh_56e3badc": "Refresh",
   "L_Copy_af74f7c5": "Copy",
   "L_Clear_719ea396": "Clear",
@@ -58,6 +65,5 @@
   "L_Last_7_days_df833fe8": "Last 7 days",
   "L_Last_30_days_6b329852": "Last 30 days",
   "L_Open_in_new_query_window_d7bf736d": "Open in new query window",
-  "L_Copy_to_clipboard_d8f482ed": "Copy to clipboard",
-  "L_Select_a_snapshot_to_view_b0c543a3": "Select a snapshot to view"
+  "L_Copy_to_clipboard_d8f482ed": "Copy to clipboard"
 }

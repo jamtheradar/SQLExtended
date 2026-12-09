@@ -113,8 +113,8 @@ public partial class SqlHistoryControl : UserControl
             ResultsList.ItemsSource = _items;
             CountText.Text = Loc.Instance.Format("History_Count", _items.Count);
             StatusText.Text = HistoryService.Instance.IsInitialized
-                ? $"DB: {HistoryService.Instance.DatabasePath}"
-                : "History disabled or not initialized.";
+                ? Loc.Instance.Format("History_StatusDatabase", HistoryService.Instance.DatabasePath)
+                : Loc.Instance["History_Disabled"];
         }
         catch (Exception ex)
         {
@@ -133,7 +133,7 @@ public partial class SqlHistoryControl : UserControl
         {
             var full = HistoryService.Instance.GetById(vm.Id);
             PreviewEditor.Text = full?.Text ?? "";
-            PreviewHeader.Text = Loc.Instance.Format("Search_PreviewJobHeader", vm.DocumentTitle, vm.FullTimeDisplay);
+            PreviewHeader.Text = Loc.Instance.Format("History_PreviewHeader", vm.DocumentTitle, vm.FullTimeDisplay);
         }
         catch (Exception ex)
         {
