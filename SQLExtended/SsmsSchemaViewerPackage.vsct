@@ -254,6 +254,15 @@
         </Strings>
       </Button>
 
+      <!-- Execute Current Statement — selects the statement under the caret and runs SSMS's Query.Execute on it (issue #20) -->
+      <Button guid="guidSsmsSchemaViewerCmdSet" id="ExecuteCurrentStatementCommandId" priority="0x0105" type="Button">
+        <Parent guid="guidSsmsSchemaViewerCmdSet" id="SQLExtendedMenuGroup" />
+        <Strings>
+          <ButtonText>Execute Current Statement</ButtonText>
+          <ToolTipText>Run only the statement the caret is in, or the selection if there is one (Shift+F5)</ToolTipText>
+        </Strings>
+      </Button>
+
       <!-- Qualify Columns — aliases the tables and prefixes every column with its table's alias (issue #3) -->
       <Button guid="guidSsmsSchemaViewerCmdSet" id="QualifyColumnsCommandId" priority="0x0115" type="Button">
         <Parent guid="guidSsmsSchemaViewerCmdSet" id="SQLExtendedMenuGroup" />
@@ -613,6 +622,9 @@
     <CommandPlacement guid="guidSsmsSchemaViewerCmdSet" id="LocateInObjectExplorerCommandId" priority="0x0104">
       <Parent guid="guidSsmsSchemaViewerCmdSet" id="EditorContextEditGroup"/>
     </CommandPlacement>
+    <CommandPlacement guid="guidSsmsSchemaViewerCmdSet" id="ExecuteCurrentStatementCommandId" priority="0x0106">
+      <Parent guid="guidSsmsSchemaViewerCmdSet" id="EditorContextEditGroup"/>
+    </CommandPlacement>
     <CommandPlacement guid="guidSsmsSchemaViewerCmdSet" id="FormatSqlCommandId" priority="0x0110">
       <Parent guid="guidSsmsSchemaViewerCmdSet" id="EditorContextEditGroup"/>
     </CommandPlacement>
@@ -784,6 +796,14 @@
                 mod1="Control"
                 key2="C"
                 mod2="Control"/>
+
+    <!-- Shift+F5: Execute Current Statement (Prompt: Execute current statement). Query windows only: Global Shift+F5 is
+         the shell's Debug.StopDebugging, and the SQL Query Editor scope outranks it there. -->
+    <KeyBinding guid="guidSsmsSchemaViewerCmdSet"
+                id="ExecuteCurrentStatementCommandId"
+                editor="guidSqlQueryEditorScope"
+                key1="VK_F5"
+                mod1="Shift"/>
 
     <!-- Ctrl+=: Align On, CodeAlignment's chord (the extension issue #8 points to). Query windows only, like Qualify Columns. -->
     <KeyBinding guid="guidSsmsSchemaViewerCmdSet"
@@ -962,6 +982,7 @@
       <IDSymbol name="UppercaseKeywordsCommandId" value="0x0270" />
       <IDSymbol name="RemoveBracketsCommandId" value="0x0271" />
       <IDSymbol name="InsertSemicolonsCommandId" value="0x0272" />
+      <IDSymbol name="ExecuteCurrentStatementCommandId" value="0x0280" />
       <IDSymbol name="RefreshCacheCommandId" value="0x0300" />
       <IDSymbol name="RefreshAllCacheCommandId" value="0x0310" />
       <IDSymbol name="ClearCacheCommandId" value="0x0320" />

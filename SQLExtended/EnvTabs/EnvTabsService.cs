@@ -283,8 +283,8 @@ internal sealed class EnvTabsService : IDisposable
     /// result differs from what is already on disk. Returns the groups written, which are the ones to pin.
     ///
     /// Highlight groups (one per colour) are written <b>first</b>, since the first matching line wins, and highlighted
-    /// paths are also left out of the rule groups: otherwise a rule group's pin could be sent through a highlighted
-    /// tab, which the shell resolves to the highlight's group, recolouring the highlight instead. Rule groups are
+    /// paths are also left out of the rule groups: otherwise a rule's pin would be sent through a highlighted tab,
+    /// which the shell resolves to the highlight's line, recolouring the highlight instead. Rule groups are
     /// only written when rule colouring is on — a highlight turns the shell's tab colouring on, and a rule group
     /// sitting in the file would then show in the shell's hash-derived colour with nobody having asked for colours.
     /// Sequence numbers are still assigned over every path, because captions use them.
@@ -373,13 +373,10 @@ internal sealed class EnvTabsService : IDisposable
         {
             if (group.ColorIndex == EnvTabPalette.NoColor) continue;
 
-            // One pin per group: the shell keys the colour by group id, and every path in the group
-            // resolves to the same one.
-            var representative = tabs.FirstOrDefault(t => t.Hierarchy != null && group.Paths.Contains(t.Path, StringComparer.OrdinalIgnoreCase));
-            if (representative == null) continue;
-
-            await FileColorServiceProxy.SetFileColorAsync(
-                _serviceProvider, representative.Path, representative.Hierarchy, representative.ItemId, group.ColorIndex, CancellationToken.None);
+            // One pin per tab: each path is its own line in the config, so its own shell group (see
+            // ColorByRegexConfigText.BuildPathPattern for why a group's paths are no longer one line).
+            foreach (var tab in tabs.Where(t => t.Hierarchy != null && group.Paths.Contains(t.Path, StringComparer.OrdinalIgnoreCase)))
+                await FileColorServiceProxy.SetFileColorAsync(_serviceProvider, tab.Path, tab.Hierarchy, tab.ItemId, group.ColorIndex, CancellationToken.None);
         }
     }
 

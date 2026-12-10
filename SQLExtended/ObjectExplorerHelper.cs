@@ -762,8 +762,18 @@ internal static class ObjectExplorerHelper
                 string cs = csProp.GetValue(obj)?.ToString();
                 if (!string.IsNullOrEmpty(cs))
                 {
-                    var conString = ((Microsoft.SqlServer.Management.Common.SqlConnectionInfo)csProp.GetValue(obj)).ConnectionString;
+                    var connectionInfo = (Microsoft.SqlServer.Management.Common.SqlConnectionInfo)csProp.GetValue(obj);
+                    var conString = connectionInfo.ConnectionString;
                     if (!string.IsNullOrEmpty(conString)) cs = conString;
+
+                    // SMO's string is taken whole, so an Entra sign-in arrives as Authentication=ActiveDirectoryInteractive
+                    // (MFA) or with its token on the side; neither can log in through our SqlClient. Read by name, as
+                    // AccessToken is not on every SMO build.
+                    object renewableToken = null;
+                    try { renewableToken = connectionInfo.GetType().GetProperty("AccessToken", BindingFlags.Instance | BindingFlags.Public)?.GetValue(connectionInfo); }
+                    catch { }
+                    try { cs = EntraTokenBroker.Adopt(cs, renewableToken); }
+                    catch (Exception ex) { Diagnostics.SQLExtendedLog.Warning("ObjectExplorer", "Could not adopt an Object Explorer connection's Entra sign-in", ex); }
                     return cs;
                 }
             }

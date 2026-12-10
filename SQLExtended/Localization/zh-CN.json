@@ -15,6 +15,7 @@
   "L_Ready_20c7c552": "就绪",
   "Menu_ViewSchema": "查看架构",
   "Menu_OpenDefinition": "打开定义",
+  "Menu_ExecuteCurrentStatement": "执行当前语句",
   "Menu_FormatSql": "格式化 SQL",
   "Menu_FormatSelection": "格式化选定内容",
   "Menu_FormatWith": "使用...格式化",

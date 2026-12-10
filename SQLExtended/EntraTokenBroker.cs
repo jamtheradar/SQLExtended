@@ -134,6 +134,40 @@ internal static class EntraTokenBroker
     }
 
     /// <summary>
+    /// Turns a connection string SSMS built for an Entra sign-in into the credential-free shape
+    /// <see cref="SqlConnectionFactory"/> attaches a token to, remembering the server here on the way. Returns the
+    /// string unchanged when it is not an Entra one.
+    ///
+    /// <para>Object Explorer's servers are harvested from SMO's <c>SqlConnectionInfo.ConnectionString</c>, not from a
+    /// <c>UIConnectionInfo</c>, and for Microsoft Entra MFA that string says <c>Authentication=ActiveDirectoryInteractive</c>.
+    /// Our SqlClient (7.x) has no provider for any Entra method - they moved to the separate
+    /// <c>Microsoft.Data.SqlClient.Extensions.Azure</c> package - so it failed at login with "Cannot find an authentication
+    /// provider", in Schema Cache, ScriptCast and everything else that lists Object Explorer's servers (issue #10, second
+    /// report). Shipping that package would not help: it would sign in from scratch, a second prompt per server on a
+    /// background thread, which is what <see cref="SsmsEntraProvider"/> exists to avoid.</para>
+    /// </summary>
+    /// <param name="connectionString">A connection string, possibly carrying an <c>Authentication=</c> method.</param>
+    /// <param name="renewableToken">SSMS's <c>IRenewableToken</c> for the connection, when it has one.</param>
+    public static string Adopt(string connectionString, object renewableToken = null)
+    {
+        var builder = new SqlConnectionStringBuilder(connectionString);
+
+        if (renewableToken != null)
+            Remember(builder.DataSource, renewableToken);
+        else if (builder.Authentication == SqlAuthenticationMethod.ActiveDirectoryInteractive)
+            RememberInteractive(builder.DataSource, builder.UserID);
+        else
+            return connectionString;
+
+        // SqlClient refuses a token alongside any other way of signing in.
+        builder.Authentication = SqlAuthenticationMethod.NotSpecified;
+        builder.IntegratedSecurity = false;
+        builder.Remove("User ID");
+        builder.Remove("Password");
+        return builder.ConnectionString;
+    }
+
+    /// <summary>
     /// Drops the token for a server. Called when a harvest finds that server reconnected as a SQL login - a stale
     /// token would otherwise be attached to a connection that is asking to be someone else. Nothing forgets on a
     /// harvest that merely lacks a token: Object Explorer and the query window hand out different connection

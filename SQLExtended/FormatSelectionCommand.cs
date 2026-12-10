@@ -116,7 +116,7 @@ internal sealed class FormatSelectionCommand
 
     // Offsets of each line's first character. The editor's LineCharOffset counts characters within the line (a tab is
     // one), so line + column maps onto the text exactly; AbsoluteCharOffset would not, as it counts CRLF as one.
-    private static List<int> LineStarts(string text)
+    internal static List<int> LineStarts(string text)
     {
         var starts = new List<int> { 0 };
         for (int i = 0; i < text.Length; i++)
@@ -125,13 +125,13 @@ internal sealed class FormatSelectionCommand
         return starts;
     }
 
-    private static int ToOffset(List<int> lineStarts, string text, int line, int lineCharOffset)
+    internal static int ToOffset(List<int> lineStarts, string text, int line, int lineCharOffset)
     {
         int index = Math.Max(0, Math.Min(lineStarts.Count - 1, line - 1));
         return Math.Min(text.Length, lineStarts[index] + Math.Max(0, lineCharOffset - 1));
     }
 
-    private static (int Line, int Col) ToLineCol(List<int> lineStarts, int offset)
+    internal static (int Line, int Col) ToLineCol(List<int> lineStarts, int offset)
     {
         int index = lineStarts.BinarySearch(offset);
         if (index < 0)

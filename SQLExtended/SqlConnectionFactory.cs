@@ -20,6 +20,17 @@ internal static class SqlConnectionFactory
     /// <summary>Creates an unopened connection, attaching a harvested Entra token when the string carries no credentials of its own.</summary>
     public static SqlConnection Create(string connectionString)
     {
+        // A string that still names an Entra method (one harvested before the fix to issue #10's second report, or
+        // by a path that skips the harvest) can never log in through our SqlClient; borrow SSMS's sign-in instead.
+        try
+        {
+            connectionString = EntraTokenBroker.Adopt(connectionString);
+        }
+        catch (Exception ex)
+        {
+            Diagnostics.SQLExtendedLog.Warning("Connection", "Could not read the authentication method of a connection string", ex);
+        }
+
         var connection = new SqlConnection(connectionString);
 
         try

@@ -62,6 +62,20 @@ public sealed class EnvTabRuleRow : INotifyPropertyChanged
 
     public string ColorName => EnvTabPalette.NameOf(_colorIndex);
 
+    /// <summary>One entry in the grid's colour dropdown.</summary>
+    public sealed class ColorChoice
+    {
+        public int Index { get; set; }
+        public string Name { get; set; }
+        public string Hex { get; set; }
+    }
+
+    /// <summary>"None" and then the shell's 16 colours, in palette order.</summary>
+    public static IReadOnlyList<ColorChoice> ColorChoices { get; } =
+        new[] { new ColorChoice { Index = EnvTabPalette.NoColor, Name = EnvTabPalette.NameOf(EnvTabPalette.NoColor), Hex = "Transparent" } }
+            .Concat(EnvTabPalette.All().Select(c => new ColorChoice { Index = c.Index, Name = c.Name, Hex = c.Hex }))
+            .ToList();
+
     public EnvTabRule ToRule() => new()
     {
         Enabled = Enabled,
@@ -155,15 +169,6 @@ public sealed partial class EnvTabRulesDialog : Window
     private void Remove_Click(object sender, RoutedEventArgs e)
     {
         if (RulesGrid.SelectedItem is EnvTabRuleRow row) _rows.Remove(row);
-    }
-
-    private void Colour_Click(object sender, RoutedEventArgs e)
-    {
-        if (RulesGrid.SelectedItem is not EnvTabRuleRow row) return;
-
-        // Cycles through the palette and then "no colour". A modal picker for a 16-item list that is
-        // already shown as a swatch in the grid would be more clicks for less feedback.
-        row.ColorIndex = row.ColorIndex >= EnvTabPalette.Count - 1 ? EnvTabPalette.NoColor : row.ColorIndex + 1;
     }
 
     private void MoveUp_Click(object sender, RoutedEventArgs e) => Move(-1);
