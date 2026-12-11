@@ -251,6 +251,19 @@ public sealed class SQLExtendedSettings
     [JsonConverter(typeof(StringEnumConverter))]
     public Export.ExportLayout SchemaExportLayout { get; set; } = Export.ExportLayout.SQLExtended;
 
+    // What the SQLExtended layout adds to each file (issue #21). The MSSQLDump layout ignores all three. SchemaExporter has
+    // its own copies in its config; Schema Compare's live sources read these, so a side scripted from the server matches an
+    // export taken from this window.
+
+    /// <summary>GRANT / DENY statements in each object's file, and database-wide ones in the user's or role's.</summary>
+    public bool SchemaExportPermissions { get; set; } = true;
+
+    /// <summary>Views, procedures, functions and triggers scripted as CREATE OR ALTER rather than CREATE.</summary>
+    public bool SchemaExportCreateOrAlter { get; set; } = true;
+
+    /// <summary>The Security\Users, Security\Roles and Assemblies folders, with each principal's role memberships.</summary>
+    public bool SchemaExportUsersRolesAssemblies { get; set; } = true;
+
     // --- History ---
 
     /// <summary>Capture tab snapshots when text changes.</summary>

@@ -19,22 +19,33 @@ public class MssqlDumpLayoutTests
     [InlineData("Views", "view")]
     [InlineData("Stored Procedures", "sp")]
     [InlineData("Functions", "udf")]
-    [InlineData("Table Types", "type")]
-    [InlineData("User-Defined Types", "type")]
+    [InlineData(@"Types\User-defined Data Types", "type")]
     [InlineData("Sequences", "seq")]
     [InlineData("Synonyms", "synonym")]
-    [InlineData("Schemas", "schema")]
+    [InlineData(@"Security\Schemas", "schema")]
     [InlineData("Database Triggers", "trigger")]
     public void Each_type_goes_in_the_folder_MSSQLDump_uses(string sqlExtendedFolder, string expected)
     {
         Assert.Equal(expected, MssqlDumpLayout.FolderFor(sqlExtendedFolder));
     }
 
+    [Theory]
+    [InlineData("Assemblies")]
+    [InlineData(@"Security\Users")]
+    [InlineData(@"Security\Roles")]
+    public void A_type_MSSQLDump_does_not_export_has_no_folder(string sqlExtendedFolder)
+    {
+        Assert.Null(MssqlDumpLayout.FolderFor(sqlExtendedFolder));
+    }
+
     [Fact]
-    public void Every_SQLExtended_type_folder_has_an_MSSQLDump_folder_the_cleanup_recognises()
+    public void Every_SQLExtended_type_folder_MSSQLDump_exports_has_a_folder_the_cleanup_recognises()
     {
         foreach (string folder in ExportFileNaming.TypeFolders)
-            Assert.True(ExportFileNaming.IsTypeFolder(MssqlDumpLayout.FolderFor(folder), ExportLayout.MssqlDump), folder);
+        {
+            string mssqlDump = MssqlDumpLayout.FolderFor(folder);
+            if (mssqlDump != null) Assert.True(ExportFileNaming.IsTypeFolder(mssqlDump, ExportLayout.MssqlDump), folder);
+        }
     }
 
     [Fact]

@@ -272,6 +272,7 @@
   <ItemGroup>
     <Compile Include="..\SQLExtended\Export\ExportFileNaming.cs" Link="Export\ExportFileNaming.cs" />
     <Compile Include="..\SQLExtended\Export\MssqlDumpLayout.cs" Link="Export\MssqlDumpLayout.cs" />
+    <Compile Include="..\SQLExtended\Export\ExportStatements.cs" Link="Export\ExportStatements.cs" />
   </ItemGroup>
 
   <!--

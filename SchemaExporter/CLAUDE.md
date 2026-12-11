@@ -56,7 +56,13 @@ every database is done.
 
 Those three lists on `SchemaFolderExportResult` exist for this tool. The Schema Cache window ignores them.
 `SchemaMirror` is pure file I/O and is linked into the test project (`SchemaMirrorTests`). Keep it that way.
-Like the window's re-export cleanup, it only touches `.sql` files inside `ExportFileNaming.TypeFolders`.
+Like the window's re-export cleanup, it only touches `.sql` files inside the export's own folders
+(`ExportFileNaming.OwnedFoldersFor`), some of which are nested (`Security\Users`).
+
+**A renamed folder goes only when its successor came out whole.** Issue #21 moved `Table Types`, `User-Defined Types`
+and `Schemas` (`ExportFileNaming.RenamedFolders`). Staging never has them, so mirroring one deletes its scripts, which
+is right once the new folder holds the same objects. If the new folder was unread, or any file in it unwritten, the old
+copy is the only copy, and the old folder is kept until a night that writes the new one cleanly.
 
 Two servers must not share a folder. Each would see the other's databases as dropped. `ExporterConfig.Validate`
 refuses that config.
@@ -70,10 +76,11 @@ linked into the tests) decides whether to skip, and the state lives in `stateDir
 same rule as the mirror applies in the other direction: **a wrong skip loses a change silently, a wrong export only
 costs time**, so every doubtful case exports.
 
-- **`modify_date` is not enough on its own.** Extended properties, schemas and their owners, and user-defined types
-  have none, and the enabled/disabled and NOCHECK flags on indexes, triggers and constraints may not touch it. Each
+- **`modify_date` is not enough on its own.** Extended properties, schemas and their owners, user-defined types,
+  permissions and role memberships have none, and the enabled/disabled and NOCHECK flags on indexes, triggers and constraints may not touch it. Each
   has its own checksummed source. Any new thing the export starts writing needs its source added here too, or a
-  change to it waits for the full scan.
+  change to it waits for the full scan. The export options (`exportPermissions` and the other two) are part of the
+  fingerprint as well, so changing one exports everything once.
 - **Nothing that changes with data or use:** no row counts and no sequence `current_value`. Either would make
   every database look changed every night.
 - **The fingerprint is taken before the export**, so a change made during the export still differs tomorrow.

@@ -168,6 +168,9 @@ internal static class SchemaExportService
     ///
     /// <paramref name="layout"/> <see cref="ExportLayout.MssqlDump"/> writes the folders, file names, text and encoding
     /// MSSQLDump does (<see cref="MssqlDumpLayout"/>), so the two tools' exports compare file-for-file.
+    ///
+    /// <paramref name="exportOptions"/> (permissions, CREATE OR ALTER, users, roles and assemblies) apply to the SQLExtended
+    /// layout only; null means all on.
     /// </summary>
     public static SchemaFolderExportResult ExportToFolder(
         string connectionString,
@@ -176,8 +179,11 @@ internal static class SchemaExportService
         bool folderPerDatabase,
         Action<string> progress = null,
         CancellationToken ct = default,
-        ExportLayout layout = ExportLayout.SQLExtended)
+        ExportLayout layout = ExportLayout.SQLExtended,
+        SchemaExportOptions exportOptions = null)
     {
+        exportOptions = layout == ExportLayout.MssqlDump ? SchemaExportOptions.None : exportOptions ?? SchemaExportOptions.Default;
+
         if (string.IsNullOrEmpty(connectionString))
             throw new InvalidOperationException("No connection available for the selected server.");
         if (databases == null || databases.Count == 0)
@@ -234,7 +240,7 @@ internal static class SchemaExportService
                         : rootFolder;
 
                     progress?.Invoke($"Exporting {database}…");
-                    ExportDatabaseCore(db, folder, scripter, options, result, progress, connectionString, queries, layout, ct);
+                    ExportDatabaseCore(db, folder, scripter, options, result, progress, connectionString, queries, layout, exportOptions, ct);
                 }
                 catch (OperationCanceledException) { throw; }
                 catch (Exception ex)
@@ -254,12 +260,17 @@ internal static class SchemaExportService
 
     private static void ExportDatabaseCore(
         Database db, string folder, Scripter scripter, ScriptingOptions options,
-        SchemaFolderExportResult result, Action<string> progress, string connectionString, QueryTally queries, ExportLayout layout, CancellationToken ct)
+        SchemaFolderExportResult result, Action<string> progress, string connectionString, QueryTally queries, ExportLayout layout,
+        SchemaExportOptions exportOptions, CancellationToken ct)
     {
-        var groups = CollectGroups(db, options, result, progress, ct);
+        var groups = CollectGroups(db, options, exportOptions, result, progress, ct);
         if (groups.Count == 0) return;
 
         bool mssqlDump = layout == ExportLayout.MssqlDump;
+
+        // Read before anything is written, and fatal to the database if it fails: these statements are in almost every file,
+        // so carrying on without them would rewrite every file as if each object had lost its permissions.
+        var security = ReadSecurity(db, exportOptions, progress);
         var encryptedTriggers = EncryptedTriggersByTable(db, result);
         Scripter tableScripter = null;   // triggers off, for the tables in encryptedTriggers; made on first use
         Scripter otherScripter = null;   // MSSQLDump layout: its options for everything but tables and views; made on first use
@@ -284,7 +295,9 @@ internal static class SchemaExportService
         {
             ct.ThrowIfCancellationRequested();
 
-            string dir = Path.Combine(folder, mssqlDump ? MssqlDumpLayout.FolderFor(group.Folder) : group.Folder);
+            string typeFolder = mssqlDump ? MssqlDumpLayout.FolderFor(group.Folder) : group.Folder;
+            if (typeFolder == null) continue;   // a type MSSQLDump doesn't export
+            string dir = Path.Combine(folder, typeFolder);
             Directory.CreateDirectory(dir);
 
             // MSSQLDump's order decides which of two names differing only in case gets the "~2", so it is followed here.
@@ -327,7 +340,7 @@ internal static class SchemaExportService
                             continue;
                         }
 
-                        script = EncryptedScript(definition, layout);
+                        script = EncryptedScript(definition, layout, exportOptions);
                     }
                     else if (obj is Table table && encryptedTriggers.TryGetValue((table.Schema, table.Name), out var triggerNames))
                     {
@@ -336,12 +349,15 @@ internal static class SchemaExportService
                             Options = mssqlDump ? BuildMssqlDumpOptions(tableOrView: true, triggers: false) : BuildScriptingOptions(triggers: false),
                             PrefetchObjects = false,
                         };
-                        script = ScriptTableWithEncryptedTriggers(table, triggerNames, scripter, tableScripter, decrypted, result, $"{db.Name}/{group.Folder}/{name}", layout);
+                        script = ScriptTableWithEncryptedTriggers(table, triggerNames, scripter, tableScripter, decrypted, result, $"{db.Name}/{group.Folder}/{name}", layout, exportOptions);
                     }
                     else
                     {
-                        script = ScriptOne(ScripterFor(obj), obj, layout);
+                        script = ScriptOne(ScripterFor(obj), obj, layout, exportOptions);
                     }
+
+                    if (security != null && !string.IsNullOrWhiteSpace(script))
+                        script += security.ScriptFor(SecurityKeyOf(obj));
 
                     if (mssqlDump && MssqlDumpLayout.QualifiesModules(group.Folder) && !string.IsNullOrWhiteSpace(script))
                         script = MssqlDumpLayout.QualifyModuleNames(script, schema);
@@ -384,9 +400,99 @@ internal static class SchemaExportService
                     progress?.Invoke($"  {count:N0}× {shape}");
 
             // An object type with nothing in it leaves no folder behind, so the two sides of a compare
-            // don't differ by an empty directory.
-            TryDeleteIfEmpty(dir);
+            // don't differ by an empty directory. Nor does Security or Types when none of theirs had anything.
+            TryDeleteEmptyUpTo(dir, folder);
         }
+    }
+
+    /// <summary>
+    /// Reads every permission and role membership in the database in one query, for <see cref="SecurityIndex.ScriptFor"/>.
+    /// Null when neither is wanted. Throws on failure (see the caller): never per object, which on a 7,000-table database is
+    /// what SMO's own <c>Permissions</c> option would cost.
+    /// </summary>
+    private static SecurityIndex ReadSecurity(Database db, SchemaExportOptions exportOptions, Action<string> progress)
+    {
+        if (!exportOptions.Permissions && !exportOptions.UsersRolesAssemblies) return null;
+
+        // Class 1 is an object or one of its columns, 3 a schema, 4 a user or role, 5 an assembly, 6 a type; 0 is the database
+        // itself and goes in the grantee's file. Rows whose target isn't exported (a system object, dbo's CONNECT) are read
+        // and never asked for.
+        const string sql = @"
+SELECT p.class, p.state, p.permission_name,
+       CASE p.class WHEN 1 THEN SCHEMA_NAME(o.schema_id) WHEN 6 THEN SCHEMA_NAME(ty.schema_id) END,
+       CASE p.class WHEN 1 THEN o.name WHEN 3 THEN s.name WHEN 4 THEN tp.name WHEN 5 THEN a.name WHEN 6 THEN ty.name END,
+       CASE WHEN p.class = 1 AND p.minor_id > 0 THEN c.name END,
+       CASE tp.type WHEN 'R' THEN 'ROLE' WHEN 'A' THEN 'APPLICATION ROLE' ELSE 'USER' END,
+       g.name
+FROM sys.database_permissions AS p
+JOIN sys.database_principals AS g ON g.principal_id = p.grantee_principal_id
+LEFT JOIN sys.objects AS o ON p.class = 1 AND o.object_id = p.major_id
+LEFT JOIN sys.columns AS c ON p.class = 1 AND c.object_id = p.major_id AND c.column_id = p.minor_id
+LEFT JOIN sys.schemas AS s ON p.class = 3 AND s.schema_id = p.major_id
+LEFT JOIN sys.database_principals AS tp ON p.class = 4 AND tp.principal_id = p.major_id
+LEFT JOIN sys.assemblies AS a ON p.class = 5 AND a.assembly_id = p.major_id
+LEFT JOIN sys.types AS ty ON p.class = 6 AND ty.user_type_id = p.major_id
+WHERE p.class IN (0, 1, 3, 4, 5, 6);
+
+SELECT r.name, m.name
+FROM sys.database_role_members AS rm
+JOIN sys.database_principals AS r ON r.principal_id = rm.role_principal_id
+JOIN sys.database_principals AS m ON m.principal_id = rm.member_principal_id;";
+
+        progress?.Invoke($"Reading {db.Name} — permissions and role memberships…");
+        var index = new SecurityIndex { IncludePermissions = exportOptions.Permissions, IncludeMemberships = exportOptions.UsersRolesAssemblies };
+
+        try
+        {
+            using DataSet ds = db.ExecuteWithResults(sql);
+            static string Text(DataRow row, int i) => row.IsNull(i) ? null : Convert.ToString(row[i]);
+
+            foreach (DataRow row in ds.Tables[0].Rows)
+            {
+                index.AddPermission(new PermissionRow
+                {
+                    Class = Convert.ToInt32(row[0]),
+                    State = Text(row, 1),
+                    Permission = Text(row, 2),
+                    Schema = Text(row, 3),
+                    Name = Text(row, 4),
+                    Column = Text(row, 5),
+                    PrincipalKind = Text(row, 6),
+                    Grantee = Text(row, 7),
+                });
+            }
+
+            foreach (DataRow row in ds.Tables[1].Rows)
+                index.AddMembership(Text(row, 0), Text(row, 1));
+        }
+        catch (Exception ex)
+        {
+            throw new InvalidOperationException(
+                $"could not read the permissions and role memberships, so nothing was exported for this database — {RootMessage(ex)}. "
+                + "Turn off permissions and users, roles and assemblies in the export settings to export without them.");
+        }
+
+        return index;
+    }
+
+    /// <summary>The <see cref="SecurityIndex"/> key of the file an object is written to, or null for a type that has no permissions.</summary>
+    private static string SecurityKeyOf(SqlSmoObject obj)
+    {
+        try
+        {
+            return obj switch
+            {
+                UserDefinedTableType tt => ExportStatements.TypeKey(tt.Schema, tt.Name),
+                UserDefinedDataType dt => ExportStatements.TypeKey(dt.Schema, dt.Name),
+                Table or View or StoredProcedure or UserDefinedFunction or Synonym or Sequence => ExportStatements.ObjectKey(NameOf(obj).Schema, NameOf(obj).Name),
+                Schema s => ExportStatements.SchemaKey(s.Name),
+                User u => ExportStatements.PrincipalKey(u.Name),
+                DatabaseRole r => ExportStatements.PrincipalKey(r.Name),
+                SqlAssembly a => ExportStatements.AssemblyKey(a.Name),
+                _ => null,
+            };
+        }
+        catch { return null; }
     }
 
     /// <summary>
@@ -431,17 +537,20 @@ internal static class SchemaExportService
     /// output is already stable across servers, and re-sorting it here would risk splitting a module's
     /// leading SET batches from its body for no gain.
     /// </summary>
-    private static string ScriptOne(Scripter scripter, SqlSmoObject obj, ExportLayout layout = ExportLayout.SQLExtended)
+    private static string ScriptOne(Scripter scripter, SqlSmoObject obj, ExportLayout layout = ExportLayout.SQLExtended, SchemaExportOptions exportOptions = null)
     {
         if (layout == ExportLayout.MssqlDump)
             return MssqlDumpLayout.Script(scripter.Script(new[] { obj }).Cast<string>());
 
+        bool createOrAlter = exportOptions?.CreateOrAlter == true;
         var sb = new StringBuilder();
 
+        // Statement by statement, so a DML trigger scripted inside its table's file is rewritten too and the table is not.
         foreach (string statement in scripter.Script(new[] { obj }))
         {
             string text = (statement ?? "").Trim();
             if (text.Length == 0) continue;
+            if (createOrAlter) text = ExportStatements.ToCreateOrAlter(text);
 
             sb.AppendLine(NormalizeLineEndings(text));
             sb.AppendLine("GO");
@@ -505,80 +614,106 @@ internal static class SchemaExportService
     /// collected in its own try/catch: a type the edition or permission set doesn't allow costs one
     /// folder and a warning, not the export.
     /// </summary>
-    private static List<ExportGroup> CollectGroups(Database db, ScriptingOptions options, SchemaFolderExportResult result, Action<string> progress, CancellationToken ct)
+    private static List<ExportGroup> CollectGroups(
+        Database db, ScriptingOptions options, SchemaExportOptions exportOptions, SchemaFolderExportResult result, Action<string> progress, CancellationToken ct)
     {
         var groups = new List<ExportGroup>();
 
         // Table triggers, indexes, keys, checks and defaults are scripted inside their table's file
         // (DriAll/Indexes/Triggers above), so they are not groups of their own.
-        Add("Tables", typeof(Table), () =>
+        Add(ExportFileNaming.Tables, typeof(Table), () =>
         {
             var list = new List<SqlSmoObject>();
             foreach (Table t in db.Tables) if (!t.IsSystemObject) list.Add(t);
             return list;
         });
 
-        Add("Views", typeof(View), () =>
+        Add(ExportFileNaming.Views, typeof(View), () =>
         {
             var list = new List<SqlSmoObject>();
             foreach (View v in db.Views) if (!v.IsSystemObject) list.Add(v);
             return list;
         });
 
-        Add("Stored Procedures", typeof(StoredProcedure), () =>
-        {
-            var list = new List<SqlSmoObject>();
-            foreach (StoredProcedure sp in db.StoredProcedures) if (!sp.IsSystemObject) list.Add(sp);
-            return list;
-        });
-
-        Add("Functions", typeof(UserDefinedFunction), () =>
-        {
-            var list = new List<SqlSmoObject>();
-            foreach (UserDefinedFunction fn in db.UserDefinedFunctions) if (!fn.IsSystemObject) list.Add(fn);
-            return list;
-        });
-
-        // The remaining collections carry no IsSystemObject, so anything SQL Server ships is filtered
-        // by its schema instead — the built-in ones all live in sys.
-        Add("Table Types", null, () =>
-        {
-            var list = new List<SqlSmoObject>();
-            foreach (UserDefinedTableType tt in db.UserDefinedTableTypes)
-                if (!string.Equals(tt.Schema, "sys", StringComparison.OrdinalIgnoreCase)) list.Add(tt);
-            return list;
-        });
-
-        Add("User-Defined Types", null, () =>
-        {
-            var list = new List<SqlSmoObject>();
-            foreach (UserDefinedDataType dt in db.UserDefinedDataTypes)
-                if (!string.Equals(dt.Schema, "sys", StringComparison.OrdinalIgnoreCase)) list.Add(dt);
-            return list;
-        });
-
-        Add("Sequences", null, () =>
-        {
-            var list = new List<SqlSmoObject>();
-            foreach (Sequence s in db.Sequences) list.Add(s);
-            return list;
-        });
-
-        Add("Synonyms", null, () =>
+        Add(ExportFileNaming.Synonyms, null, () =>
         {
             var list = new List<SqlSmoObject>();
             foreach (Synonym s in db.Synonyms) list.Add(s);
             return list;
         });
 
-        Add("Schemas", null, () =>
+        Add(ExportFileNaming.StoredProcedures, typeof(StoredProcedure), () =>
+        {
+            var list = new List<SqlSmoObject>();
+            foreach (StoredProcedure sp in db.StoredProcedures) if (!sp.IsSystemObject) list.Add(sp);
+            return list;
+        });
+
+        Add(ExportFileNaming.Functions, typeof(UserDefinedFunction), () =>
+        {
+            var list = new List<SqlSmoObject>();
+            foreach (UserDefinedFunction fn in db.UserDefinedFunctions) if (!fn.IsSystemObject) list.Add(fn);
+            return list;
+        });
+
+        if (exportOptions.UsersRolesAssemblies)
+        {
+            Add(ExportFileNaming.Assemblies, null, () =>
+            {
+                var list = new List<SqlSmoObject>();
+                foreach (SqlAssembly a in db.Assemblies) if (!a.IsSystemObject) list.Add(a);
+                return list;
+            });
+        }
+
+        // Table types and alias types share one folder: they share one namespace in a schema, so two can't have one name.
+        // The type collections carry no IsSystemObject, so anything SQL Server ships is filtered by its schema instead —
+        // the built-in ones all live in sys.
+        Add(ExportFileNaming.DataTypes, null, () =>
+        {
+            var list = new List<SqlSmoObject>();
+            foreach (UserDefinedTableType tt in db.UserDefinedTableTypes)
+                if (!string.Equals(tt.Schema, "sys", StringComparison.OrdinalIgnoreCase)) list.Add(tt);
+            foreach (UserDefinedDataType dt in db.UserDefinedDataTypes)
+                if (!string.Equals(dt.Schema, "sys", StringComparison.OrdinalIgnoreCase)) list.Add(dt);
+            return list;
+        });
+
+        Add(ExportFileNaming.Sequences, null, () =>
+        {
+            var list = new List<SqlSmoObject>();
+            foreach (Sequence s in db.Sequences) list.Add(s);
+            return list;
+        });
+
+        if (exportOptions.UsersRolesAssemblies)
+        {
+            // dbo, guest, sys, INFORMATION_SCHEMA and the ##MS_…## certificate users are system objects; every database has
+            // them, so they would be the same file on both sides of every compare.
+            Add(ExportFileNaming.Users, null, () =>
+            {
+                var list = new List<SqlSmoObject>();
+                foreach (User u in db.Users) if (!u.IsSystemObject) list.Add(u);
+                return list;
+            });
+
+            Add(ExportFileNaming.Roles, null, () =>
+            {
+                var list = new List<SqlSmoObject>();
+                foreach (DatabaseRole r in db.Roles)
+                    if (!r.IsFixedRole && !string.Equals(r.Name, "public", StringComparison.OrdinalIgnoreCase)) list.Add(r);
+                return list;
+            });
+        }
+
+        Add(ExportFileNaming.Schemas, null, () =>
         {
             var list = new List<SqlSmoObject>();
             foreach (Schema s in db.Schemas) if (!SystemSchemas.Contains(s.Name)) list.Add(s);
             return list;
         });
 
-        Add("Database Triggers", null, () =>
+        Add(ExportFileNaming.DatabaseTriggers, null, () =>
         {
             var list = new List<SqlSmoObject>();
             foreach (DatabaseDdlTrigger tr in db.Triggers) list.Add(tr);
@@ -880,21 +1015,22 @@ WHERE OBJECTPROPERTY(tr.object_id, 'IsEncrypted') = 1;";
     /// </summary>
     private static string ScriptTableWithEncryptedTriggers(
         Table table, HashSet<string> encryptedNames, Scripter scripter, Scripter tableScripter,
-        Dictionary<string, string> decrypted, SchemaFolderExportResult result, string where, ExportLayout layout = ExportLayout.SQLExtended)
+        Dictionary<string, string> decrypted, SchemaFolderExportResult result, string where, ExportLayout layout = ExportLayout.SQLExtended,
+        SchemaExportOptions exportOptions = null)
     {
-        var sb = new StringBuilder(ScriptOne(tableScripter, table, layout));
+        var sb = new StringBuilder(ScriptOne(tableScripter, table, layout, exportOptions));
 
         foreach (Trigger trigger in table.Triggers)
         {
             if (!encryptedNames.Contains(trigger.Name))
             {
-                sb.Append(ScriptOne(scripter, trigger, layout));
+                sb.Append(ScriptOne(scripter, trigger, layout, exportOptions));
                 continue;
             }
 
             if (decrypted != null && decrypted.TryGetValue($"{table.Schema}.{trigger.Name}", out string definition))
             {
-                sb.Append(EncryptedScript(definition, layout));
+                sb.Append(EncryptedScript(definition, layout, exportOptions));
                 if (layout == ExportLayout.MssqlDump)
                 {
                     sb.Append(MssqlDumpLayout.Script(new[] { TriggerStateStatement(table, trigger) }));
@@ -928,15 +1064,18 @@ WHERE OBJECTPROPERTY(tr.object_id, 'IsEncrypted') = 1;";
     /// The file text of a decrypted module. The leading ALTER is rewritten to CREATE because what comes
     /// back is whatever text was last submitted — SMO normalises this for every object it scripts itself,
     /// and an export where one file says ALTER and its counterpart says CREATE is a difference the compare
-    /// would report and nobody would want.
+    /// would report and nobody would want. With CREATE OR ALTER on, it then gets the same rewrite as every other module.
     /// </summary>
-    private static string EncryptedScript(string definition, ExportLayout layout = ExportLayout.SQLExtended)
+    private static string EncryptedScript(string definition, ExportLayout layout = ExportLayout.SQLExtended, SchemaExportOptions exportOptions = null)
     {
         if (layout == ExportLayout.MssqlDump)
             return MssqlDumpLayout.Script(new[] { EncryptedModuleCrypto.NormalizeToCreate(definition) });
 
+        string text = EncryptedModuleCrypto.NormalizeToCreate(definition).Trim();
+        if (exportOptions?.CreateOrAlter == true) text = ExportStatements.ToCreateOrAlter(text);
+
         var sb = new StringBuilder();
-        sb.AppendLine(NormalizeLineEndings(EncryptedModuleCrypto.NormalizeToCreate(definition).Trim()));
+        sb.AppendLine(NormalizeLineEndings(text));
         sb.AppendLine("GO");
         sb.AppendLine();
         return sb.ToString();
@@ -994,9 +1133,10 @@ WHERE OBJECTPROPERTY(tr.object_id, 'IsEncrypted') = 1;";
     #region Re-export cleanup
 
     /// <summary>
-    /// Counts .sql files a previous export left under <paramref name="rootFolder"/>. Only folders named
-    /// in <see cref="ExportFileNaming.TypeFolders"/> are looked at, at one or two levels down (the
-    /// single-database and per-database layouts), so nothing else in the folder is ever counted.
+    /// Counts .sql files a previous export left under <paramref name="rootFolder"/>. Only the layout's own type folders
+    /// (<see cref="ExportFileNaming.OwnedFoldersFor"/>, including the ones earlier versions wrote) are looked at, directly
+    /// under the root or under a database folder in it (the single-database and per-database layouts), so nothing else in
+    /// the folder is ever counted.
     /// </summary>
     public static int CountExistingScripts(string rootFolder, ExportLayout layout = ExportLayout.SQLExtended)
         => OwnedScriptFolders(rootFolder, layout).Sum(dir => ScriptFilesIn(dir).Count);
@@ -1019,36 +1159,28 @@ WHERE OBJECTPROPERTY(tr.object_id, 'IsEncrypted') = 1;";
             {
                 try { File.Delete(file); deleted++; } catch { /* left in place; the re-export overwrites it */ }
             }
-            TryDeleteIfEmpty(dir);
-        }
-
-        if (Directory.Exists(rootFolder))
-        {
-            foreach (string dir in SafeGetDirectories(rootFolder))
-                TryDeleteIfEmpty(dir);
+            TryDeleteEmptyUpTo(dir, rootFolder);
         }
 
         return deleted;
     }
 
+    /// <summary>
+    /// The layout's type folders that exist under the root, or under any folder directly in it (a database folder from a
+    /// per-database export). Some are nested (Security\Users), so each is looked for by its relative path.
+    /// </summary>
     private static List<string> OwnedScriptFolders(string rootFolder, ExportLayout layout)
     {
         var folders = new List<string>();
         if (string.IsNullOrEmpty(rootFolder) || !Directory.Exists(rootFolder)) return folders;
 
-        foreach (string dir in SafeGetDirectories(rootFolder))
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (string parent in new[] { rootFolder }.Concat(SafeGetDirectories(rootFolder)))
         {
-            if (ExportFileNaming.IsTypeFolder(Path.GetFileName(dir), layout))
+            foreach (string typeFolder in ExportFileNaming.OwnedFoldersFor(layout))
             {
-                folders.Add(dir);
-                continue;
-            }
-
-            // Otherwise it may be a database folder from a per-database export.
-            foreach (string sub in SafeGetDirectories(dir))
-            {
-                if (ExportFileNaming.IsTypeFolder(Path.GetFileName(sub), layout))
-                    folders.Add(sub);
+                string dir = Path.Combine(parent, typeFolder);
+                if (Directory.Exists(dir) && seen.Add(Path.GetFullPath(dir))) folders.Add(dir);
             }
         }
 
@@ -1084,6 +1216,23 @@ WHERE OBJECTPROPERTY(tr.object_id, 'IsEncrypted') = 1;";
                 Directory.Delete(dir);
         }
         catch { /* leaving an empty folder behind is harmless */ }
+    }
+
+    /// <summary>
+    /// Removes <paramref name="dir"/> if it is empty, then each parent that empties as a result, stopping below
+    /// <paramref name="stopAt"/>: a nested type folder (Security\Users) leaves no empty Security behind, and a database
+    /// folder emptied by a re-export's clean-up goes too.
+    /// </summary>
+    private static void TryDeleteEmptyUpTo(string dir, string stopAt)
+    {
+        string stop = Path.GetFullPath(stopAt).TrimEnd(Path.DirectorySeparatorChar);
+        for (string current = Path.GetFullPath(dir).TrimEnd(Path.DirectorySeparatorChar);
+             current.Length > stop.Length && current.StartsWith(stop + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
+             current = Path.GetDirectoryName(current))
+        {
+            TryDeleteIfEmpty(current);
+            if (Directory.Exists(current)) return;
+        }
     }
 
     #endregion

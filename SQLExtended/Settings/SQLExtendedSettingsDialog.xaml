@@ -420,7 +420,18 @@
                             </ComboBox>
                         </StackPanel>
                         <TextBlock Style="{StaticResource DimLabel}"
-                                   Text="How the Schema Cache window's Export writes its files. SQLExtended: a folder per type (Stored Procedures), files named schema.name.sql. MSSQLDump-compatible: the folders, file names and file text MSSQLDump writes (sp, schema.name.StoredProcedure.sql, UTF-8 without a BOM), so an export from either tool compares file-for-file against the other. MSSQLDump's Install.sql is not written."/>
+                                   Text="How the Schema Cache window's Export writes its files. SQLExtended: a folder per type (Stored Procedures, Security\Users), files named schema.name.sql. MSSQLDump-compatible: the folders, file names and file text MSSQLDump writes (sp, schema.name.StoredProcedure.sql, UTF-8 without a BOM), so an export from either tool compares file-for-file against the other. MSSQLDump's Install.sql is not written."/>
+
+                        <CheckBox x:Name="ChkSchemaExportPermissions" Content="Include permissions" Margin="0,8,0,0"
+                                  Style="{StaticResource DarkCheck}"/>
+                        <TextBlock Style="{StaticResource DimLabel}"
+                                   Text="GRANT and DENY statements in the file of the object they are on. Database-wide permissions go in the file of the user or role they are granted to."/>
+                        <CheckBox x:Name="ChkSchemaExportCreateOrAlter" Content="Script views, procedures, functions and triggers as CREATE OR ALTER"
+                                  Style="{StaticResource DarkCheck}"/>
+                        <CheckBox x:Name="ChkSchemaExportUsersRolesAssemblies" Content="Export users, roles and assemblies"
+                                  Style="{StaticResource DarkCheck}"/>
+                        <TextBlock Style="{StaticResource DimLabel}"
+                                   Text="Adds the Security\Users, Security\Roles and Assemblies folders, with each user's and role's role memberships. A user names its login, which usually differs between servers, so expect those files to differ in a compare. These three apply to the SQLExtended layout only, and Schema Compare uses them when it scripts a live database."/>
 
                         <TextBlock Style="{StaticResource SectionHeader}" Text="Object Explorer"/>
 

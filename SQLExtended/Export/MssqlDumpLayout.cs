@@ -37,25 +37,28 @@ internal static class MssqlDumpLayout
     /// </summary>
     public static readonly string[] TypeFolders = { "table", "view", "sp", "udf", "type", "seq", "synonym", "schema", "trigger" };
 
-    /// <summary>The MSSQLDump folder for one of <see cref="ExportFileNaming.TypeFolders"/>. Both type groups go in "type".</summary>
+    /// <summary>
+    /// The MSSQLDump folder for one of <see cref="ExportFileNaming.TypeFolders"/>, or null for a type MSSQLDump doesn't export
+    /// (assemblies, users, roles), which this layout then leaves out.
+    /// </summary>
     public static string FolderFor(string sqlExtendedFolder) => sqlExtendedFolder switch
     {
-        "Tables" => "table",
-        "Views" => "view",
-        "Stored Procedures" => "sp",
-        "Functions" => "udf",
-        "Table Types" => "type",
-        "User-Defined Types" => "type",
-        "Sequences" => "seq",
-        "Synonyms" => "synonym",
-        "Schemas" => "schema",
-        "Database Triggers" => "trigger",
+        ExportFileNaming.Tables => "table",
+        ExportFileNaming.Views => "view",
+        ExportFileNaming.StoredProcedures => "sp",
+        ExportFileNaming.Functions => "udf",
+        ExportFileNaming.DataTypes => "type",
+        ExportFileNaming.Sequences => "seq",
+        ExportFileNaming.Synonyms => "synonym",
+        ExportFileNaming.Schemas => "schema",
+        ExportFileNaming.DatabaseTriggers => "trigger",
+        ExportFileNaming.Assemblies or ExportFileNaming.Users or ExportFileNaming.Roles => null,
         _ => throw new ArgumentOutOfRangeException(nameof(sqlExtendedFolder), sqlExtendedFolder, "No MSSQLDump folder for this type."),
     };
 
     /// <summary>The folders whose CREATE names MSSQLDump schema-qualifies: <see cref="QualifyModuleNames"/>.</summary>
     public static bool QualifiesModules(string sqlExtendedFolder)
-        => sqlExtendedFolder is "Tables" or "Views" or "Stored Procedures" or "Functions";
+        => sqlExtendedFolder is ExportFileNaming.Tables or ExportFileNaming.Views or ExportFileNaming.StoredProcedures or ExportFileNaming.Functions;
 
     /// <summary>
     /// "schema.name.SmoType.sql" (or "name.SmoType.sql" for an object with no schema), unique within <paramref name="used"/>

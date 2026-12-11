@@ -27,8 +27,8 @@ runnability, decides every choice in it:
   ANSI. Both sides of a compare get both, so neither costs diff noise.
 - **A re-export offers to delete the previous scripts first.** Writing over the top leaves the scripts of
   dropped objects in place, and the next compare reports them as present on both servers — the diff would be
-  wrong in the one direction the tool is trusted for. Deletion only ever touches `.sql` files inside folders
-  named in `ExportFileNaming.TypeFolders`, and filters on the extension rather than trusting the `*.sql`
+  wrong in the one direction the tool is trusted for. Deletion only ever touches `.sql` files inside the layout's
+  own folders (`ExportFileNaming.OwnedFoldersFor`: the ones it writes, and the ones earlier versions wrote), and filters on the extension rather than trusting the `*.sql`
   wildcard (Windows matches three-character extension patterns against longer ones, so the pattern alone
   would also catch a `.sqlproj`).
 - `db.PrefetchObjects` + `SetDefaultInitFields(type, true)` per scripted type: without them SMO lazy-loads
@@ -59,6 +59,39 @@ runnability, decides every choice in it:
   export. Cancellation is reported on the result rather than thrown, so the caller can still say how much of
   the tree was written; the files on disk are real and the user has to be told about them.
 
+## What each file holds (issue #21's second half)
+
+The SQLExtended layout follows the layout walterstypula proposed on issue #21: one file holds everything that belongs to
+its object. The folders are `Tables`, `Views`, `Synonyms`, `Stored Procedures`, `Functions`, `Assemblies`,
+`Types\User-defined Data Types` (table types and alias types together; they share one namespace), `Sequences`,
+`Security\Users`, `Security\Roles`, `Security\Schemas` and `Database Triggers`. The names are constants on
+`ExportFileNaming`; use them, never a literal.
+
+- **Two folders are nested, so a type folder is a relative path, not a name.** `IsTypeFolder` compares whole paths
+  (`Security` alone is not one), the clean-up looks each one up by path under the root and under each database folder,
+  and an emptied folder takes its emptied parent with it (`TryDeleteEmptyUpTo`), stopping at the export's root.
+- **The old names are still owned** (`ExportFileNaming.RenamedFolders`: `Table Types`, `User-Defined Types`, `Schemas`).
+  They are never written, but a re-export into an old export's folder cleans them, and SchemaExporter's mirror deletes
+  them once their objects reach the new folder. Without that, every type and schema would sit in the tree twice.
+- **Three options (`SchemaExportOptions`), all on by default**, in Settings > Schema Cache and in SchemaExporter's
+  config. The MSSQLDump layout forces all three off, since its every rule copies MSSQLDump.
+  - **Permissions** are read with **one query per database** (`ReadSecurity`: `sys.database_permissions` and
+    `sys.database_role_members`), not SMO's `Permissions` option, which reads each object's permissions on its own:
+    the per-object cost the prefetch notes above were all about. A failed read fails the database rather than
+    writing every file without its permissions, which to SchemaExporter would look like every grant being revoked.
+    Each file's statements are sorted in `SecurityIndex.ScriptFor`, never left in the server's row order. Database-wide
+    permissions (class 0) go in the grantee's file, permissions *on* a user or role (class 4) in that principal's.
+    Ones whose file isn't exported (dbo's CONNECT, anything granted to `public` at database level) are dropped.
+  - **CREATE OR ALTER** is a token-stream rewrite (`ExportStatements.ToCreateOrAlter`), statement by statement, so a
+    DML trigger in its table's file is rewritten and the table is not. Not SMO's `ScriptForCreateOrAlter`, which
+    needs the server to be 2016 SP1 or later, and not a regex: a stored definition often starts with a comment.
+    A decrypted module gets it too, after `NormalizeToCreate`.
+  - **Users, roles and assemblies** add three groups. System users (dbo, guest, `##MS_…##`), fixed roles, `public`
+    and system assemblies are left out. Each principal's file ends with `ALTER ROLE … ADD MEMBER` for the roles it is
+    in, written by us rather than SMO (`IncludeDatabaseRoleMemberships`) for the same reason as permissions.
+- Not exported: application roles, CLR user-defined types, certificates and keys. A contained user's password can't
+  be scripted.
+
 ## The MSSQLDump layout (issue #21)
 
 Settings > Schema Cache > **Folder layout** switches the Schema Cache window's export to the layout MSSQLDump
@@ -67,6 +100,7 @@ rule in `Export/MssqlDumpLayout.cs` is copied from its `Export-MssqlDump.ps1`, n
 break the rules above. Don't "fix" them to match the SQLExtended layout: the point is to match the other tool.
 
 - Folders `table`, `view`, `sp`, `udf`, `type` (table types *and* alias types), `seq`, `synonym`, `schema`, `trigger`.
+  MSSQLDump has no users, roles or assemblies, so `MssqlDumpLayout.FolderFor` returns null for those and they are skipped.
   Files `schema.name.SmoType.sql` (`dbo.GetOrders.StoredProcedure.sql`), with `~2` on the stem for a case-only
   clash, decided by MSSQLDump's sort (case-sensitive, current culture: `foo` before `Foo`). Invalid characters become
   `_` and nothing is trimmed or shortened, because MSSQLDump does neither.
