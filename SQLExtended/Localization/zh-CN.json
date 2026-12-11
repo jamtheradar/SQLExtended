@@ -54,7 +54,7 @@
   "Search_LocateInObjectExplorer": "在对象资源管理器中定位",
   "Search_PreviewJobHeader": "{0} — {1}",
   "L_untitled_df31b6c2": "（未命名）",
-  "L_Show_18163d49": "显示：",
+  "L_Show_18163d49": "显示范围：",
   "L_Today_24345a14": "今天",
   "L_Last_7_days_df833fe8": "最近 7 天",
   "L_Last_30_days_6b329852": "最近 30 天",
@@ -66,5 +66,5 @@
   "History_StatusDatabase": "数据库：{0}",
   "History_Disabled": "历史记录已禁用或尚未初始化。",
   "Menu_FormatPreset": "格式预设 {0} — {1}",
-  "Menu_NoPresetSaved": "（未保存预设）"
+  "Menu_NoPresetSaved": "（无已保存预设）"
 }
