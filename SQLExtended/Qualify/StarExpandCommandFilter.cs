@@ -7,12 +7,14 @@ using Microsoft.VisualStudio.Text;
 using Microsoft.VisualStudio.Text.Editor;
 using Microsoft.VisualStudio.TextManager.Interop;
 using Microsoft.VisualStudio.Utilities;
+using SQLExtended.Cache.Models;
 using SQLExtended.Formatting;
 using SQLExtended.IntelliSense;
 using SQLExtended.Settings;
 using SQLExtended.Snippets;
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.ComponentModel.Composition;
 using System.Windows;
 using System.Windows.Media;
@@ -112,13 +114,38 @@ internal sealed class StarExpandCommandFilter : IOleCommandTarget
 
         var snapshot = _textView.TextBuffer.CurrentSnapshot;
         int caret = _textView.Caret.Position.BufferPosition.Position;
-        if (caret == 0 || snapshot[caret - 1] != '*')
+        if (caret == 0)
             return false;
 
-        string text = snapshot.GetText();
-        var analysis = SqlContextAnalyzer.Analyze(text, caret);
-        if (analysis.Type != SqlContextAnalyzer.CompletionType.StarExpansion)
-            return false;
+        string text = null;
+        int starLength = 0;
+        if (snapshot[caret - 1] == '*')
+        {
+            text = snapshot.GetText();
+            var analysis = SqlContextAnalyzer.Analyze(text, caret);
+            if (analysis.Type == SqlContextAnalyzer.CompletionType.StarExpansion)
+                starLength = analysis.StarReplaceLength;
+        }
+
+        // Not after a *: Shift+Tab may still be in a column list (issue #24, step 2). Tab is not — after GROUP BY it is
+        // an ordinary Tab.
+        ColumnListSlot slot = null;
+        if (starLength == 0)
+        {
+            if (!pick)
+                return false;
+
+            // With only indentation in front of it, Shift+Tab is the editor's unindent, whatever the line is part of.
+            var line = snapshot.GetLineFromPosition(caret);
+            if (string.IsNullOrWhiteSpace(snapshot.GetText(line.Start, caret - line.Start)))
+                return false;
+
+            text ??= snapshot.GetText();
+            var (batchStart, batchLength) = SqlContextAnalyzer.GetBatchSpan(text, caret);
+            slot = ColumnListSlot.Find(text.Substring(batchStart, batchLength), caret - batchStart);
+            if (slot == null)
+                return false;
+        }
 
         string title = pick ? PickTitle : Title;
         var context = ColumnLookupContext.TryCreate(out string notReady);
@@ -142,19 +169,33 @@ internal sealed class StarExpandCommandFilter : IOleCommandTarget
             };
         }
 
-        var layout = Layout(snapshot, caret - analysis.StarReplaceLength);
+        var layout = Layout(snapshot, caret - starLength);
+        // "GROUP BY|" gets a space in front of the list, so the lines under it line up one further along.
+        if (slot != null && IsWordChar(snapshot[caret - 1]))
+            layout.Indent += " ";
         var localTables = LocalTableScanner.Scan(text);
 
-        // The batch first, so a table aliased by name elsewhere in it is followed; the statement alone when the batch
-        // does not parse, which is the usual state of a script part-way through being written.
         StarExpansionResult result = null;
         int regionStart = 0;
-        foreach (var (start, length) in new[] { SqlContextAnalyzer.GetBatchSpan(text, caret), SqlContextAnalyzer.GetStatementSpan(text, caret) })
+        if (slot?.Kind == ColumnListKind.InsertColumns)
         {
-            regionStart = start;
-            result = ColumnQualifier.ExpandStar(text.Substring(start, length), caret - start, t => context.Lookup(t, localTables), layout, choose);
-            if (!result.DidNotParse)
-                break;
+            result = PickInsertColumns(slot, context.Columns(slot.Target, localTables), caret, layout, choose);
+        }
+        else
+        {
+            // The batch first, so a table aliased by name elsewhere in it is followed; the statement alone when the batch
+            // does not parse, which is the usual state of a script part-way through being written.
+            foreach (var (start, length) in new[] { SqlContextAnalyzer.GetBatchSpan(text, caret), SqlContextAnalyzer.GetStatementSpan(text, caret) })
+            {
+                regionStart = start;
+                string region = text.Substring(start, length);
+                Func<QualifierTableName, IReadOnlyCollection<string>> lookup = t => context.Lookup(t, localTables);
+                result = slot == null
+                    ? ColumnQualifier.ExpandStar(region, caret - start, lookup, layout, choose)
+                    : ColumnQualifier.PickIntoList(region, caret - start, lookup, layout, choose);
+                if (!result.DidNotParse)
+                    break;
+            }
         }
 
         if (picker != null && picker.TableOrder != settings.ColumnPickerTableOrder)
@@ -188,6 +229,41 @@ internal sealed class StarExpandCommandFilter : IOleCommandTarget
         string count = result.ColumnsExpanded == 1 ? "1 column" : $"{result.ColumnsExpanded} columns";
         QualifyColumnsCommand.SetStatusBarText($"{title}: {count}{aliased}.");
         return true;
+    }
+
+    private static bool IsWordChar(char c) => char.IsLetterOrDigit(c) || c is '_' or ']';
+
+    /// <summary>
+    /// An INSERT column list: the target's own columns, bare, minus the ones it already names and the ones an INSERT
+    /// cannot set — identity, computed and rowversion, each of which fails the whole statement. Nothing else in the
+    /// statement changes, so this is a single insertion at the caret and needs no parse.
+    /// </summary>
+    private static StarExpansionResult PickInsertColumns(ColumnListSlot slot, IReadOnlyList<CachedColumn> columns, int caret, StarListLayout layout,
+        Func<IReadOnlyList<StarColumn>, IReadOnlyList<StarColumn>> choose)
+    {
+        if (columns == null)
+            return new StarExpansionResult { ErrorMessage = $"the columns of {slot.Target} are not known" };
+
+        var listed = new HashSet<string>(slot.Listed, StringComparer.OrdinalIgnoreCase);
+        string table = slot.Target.ToString();
+        var offered = columns.Where(c => UpdateTemplateBuilder.IsSettable(c) && !listed.Contains(c.ColumnName))
+            .Select(c => new StarColumn(table, null, c.ColumnName, SqlIdentifierQuoting.QuoteIfNeeded(c.ColumnName), 0)).ToList();
+        if (offered.Count == 0)
+            return new StarExpansionResult { ErrorMessage = $"every column of {slot.Target} that an INSERT can set is already in the list" };
+
+        var allowed = new HashSet<StarColumn>(offered);
+        var chosen = choose(offered)?.Where(allowed.Contains).Distinct().ToList();
+        if (chosen == null || chosen.Count == 0)
+            return new StarExpansionResult { Cancelled = true, ErrorMessage = "no columns were picked" };
+
+        string inserted = layout.Join(chosen.Select(c => c.Text).ToList());
+        return new StarExpansionResult
+        {
+            Success = true,
+            Edits = new[] { (caret, 0, inserted) },
+            ExpansionEnd = caret + inserted.Length,
+            ColumnsExpanded = chosen.Count
+        };
     }
 
     private static void RememberTableOrder(bool tableOrder)

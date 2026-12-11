@@ -92,6 +92,8 @@ public sealed class SQLExtendedSettings
     /// <summary>
     /// Shift+Tab straight after a SELECT-list <c>*</c> or <c>alias.*</c> opens the column picker: tick the columns
     /// wanted and Enter puts just those in place of the star, prefixed and aliased as Tab does (GitHub issue #24).
+    /// Also after the <c>(</c> or a comma of an INSERT column list, and after the BY or a comma of GROUP BY, ORDER BY
+    /// and PARTITION BY. The name predates those; it is kept so a saved choice still applies.
     /// </summary>
     public bool ShiftTabPicksStarColumns { get; set; } = true;
 
