@@ -65,7 +65,8 @@ internal sealed class StarColumn(string table, string alias, string column, stri
     /// <summary>The table as the FROM names it (<c>dbo.Person</c>), or its alias for a source with no name of its own.</summary>
     public string Table { get; } = table;
 
-    /// <summary>What goes in front of the column: the table's alias, new or existing, or its name when it has none.</summary>
+    /// <summary>What goes in front of the column: the table's alias, new or existing, or its name when it has none. Null
+    /// in an INSERT column list, where columns are never prefixed.</summary>
     public string Alias { get; } = alias;
 
     public string Column { get; } = column;
@@ -178,7 +179,9 @@ internal static class ColumnQualifier
         if (target == null)
             return Failed("the cursor is not after a * in a SELECT list");
 
-        var walker = new Walker(getColumns ?? (_ => null), new StarTarget(target.Value.Star, target.Value.Spec, layout ?? new StarListLayout(), choose));
+        var star = target.Value.Star;
+        var walker = new Walker(getColumns ?? (_ => null),
+            new StarTarget(star, star.Qualifier?.Identifiers, target.Value.Spec, layout ?? new StarListLayout(), choose));
         fragment.Accept(walker);
         if (walker.Cancelled)
             return new StarExpansionResult { Success = false, Cancelled = true, ErrorMessage = "no columns were picked" };
@@ -187,34 +190,176 @@ internal static class ColumnQualifier
         if (walker.Expansion == null)
             return Failed("the * could not be expanded");
 
-        string output = Apply(sql, walker.Edits);
+        return Finish(sql, walker, walker.Edits.Select(e => (e.Start, e.Length, e.Text)).ToList(), walker.Edits.IndexOf(walker.Expansion));
+    }
+
+    /// <summary>Applies the edits, re-parses the result, and says where the inserted list — <c>edits[expansion]</c> — ends.</summary>
+    private static StarExpansionResult Finish(string sql, Walker walker, List<(int Start, int Length, string Text)> edits, int expansion)
+    {
+        string output = Apply(sql, edits.Select(e => new Edit(e.Start, e.Length, e.Text)).ToList());
         if (output == null)
-            return Failed("two edits overlapped, so nothing was changed");
+            return new StarExpansionResult { ErrorMessage = "two edits overlapped, so nothing was changed" };
 
         Parse(output, out var outputErrors);
         if (outputErrors.Count > 0)
-            return Failed($"the result would not parse (line {outputErrors[0].Line}: {outputErrors[0].Message}), so nothing was changed");
+            return new StarExpansionResult { ErrorMessage = $"the result would not parse (line {outputErrors[0].Line}: {outputErrors[0].Message}), so nothing was changed" };
 
-        var expansion = walker.Expansion;
-        int shift = walker.Edits.Where(e => e.Start < expansion.Start).Sum(e => e.Text.Length - e.Length);
+        var inserted = edits[expansion];
+        int shift = edits.Where(e => e.Start < inserted.Start).Sum(e => e.Text.Length - e.Length);
         return new StarExpansionResult
         {
             Success = true,
             Sql = output,
-            Edits = walker.Edits.Select(e => (e.Start, e.Length, e.Text)).ToList(),
-            ExpansionEnd = expansion.Start + shift + expansion.Text.Length,
+            Edits = edits,
+            ExpansionEnd = inserted.Start + shift + inserted.Text.Length,
             ColumnsExpanded = walker.ColumnsExpanded,
             TablesAliased = walker.TablesAliased
         };
     }
 
-    private sealed class StarTarget(SelectStarExpression star, QuerySpecification spec, StarListLayout layout,
-        Func<IReadOnlyList<StarColumn>, IReadOnlyList<StarColumn>> choose)
+    /// <summary>The stand-in column <see cref="PickIntoList"/> parses in place of the list being written. Long and odd
+    /// enough that no real column is called it.</summary>
+    internal const string Placeholder = "SQLX_PICK_COLUMNS_7F3A";
+
+    /// <summary>
+    /// Inserts columns picked from the tables of the query at the caret into the GROUP BY, ORDER BY or PARTITION BY
+    /// list being written there (issue #24, step 2), each prefixed with its table's alias; a table without one gets
+    /// one, as <see cref="ExpandStar"/> does. Columns the list already names are not offered.
+    ///
+    /// <para>A list part-way through being written does not parse (<c>GROUP BY a,</c>), so a stand-in column is put at
+    /// the caret and the statement parsed with it; the stand-in is then what the walker replaces, as it would a
+    /// <c>*</c>. Every edit is mapped back to the text without it.</para>
+    /// </summary>
+    public static StarExpansionResult PickIntoList(string sql, int caretOffset, Func<QualifierTableName, IReadOnlyCollection<string>> getColumns,
+        StarListLayout layout, Func<IReadOnlyList<StarColumn>, IReadOnlyList<StarColumn>> choose)
     {
-        public SelectStarExpression Star { get; } = star;
+        static StarExpansionResult Failed(string message) => new() { Success = false, ErrorMessage = message };
+
+        if (string.IsNullOrWhiteSpace(sql) || caretOffset < 0 || caretOffset > sql.Length)
+            return Failed("there is no SQL here");
+
+        // "GROUP BY|" needs a space, or the stand-in would run into BY and be one word with it.
+        string lead = caretOffset > 0 && IsWordChar(sql[caretOffset - 1]) ? " " : "";
+        string stub = lead + Placeholder;
+        string probe = sql.Insert(caretOffset, stub);
+
+        var fragment = Parse(probe, out var errors);
+        if (errors.Count > 0)
+        {
+            var unparsed = Failed($"the SQL does not parse (line {errors[0].Line}: {errors[0].Message})");
+            unparsed.DidNotParse = true;
+            return unparsed;
+        }
+
+        var found = PlaceholderFinder.Find(fragment);
+        if (found == null)
+            return Failed("the cursor is not in a GROUP BY, ORDER BY or PARTITION BY list");
+        if (found.Value.Spec == null)
+            return Failed("this list has no FROM to take columns from (a UNION's ORDER BY names the union's own columns)");
+
+        var walker = new Walker(getColumns ?? (_ => null),
+            new StarTarget(found.Value.Column, null, found.Value.Spec, layout ?? new StarListLayout(), choose, found.Value.Listed));
+        fragment.Accept(walker);
+        if (walker.Cancelled)
+            return new StarExpansionResult { Success = false, Cancelled = true, ErrorMessage = "no columns were picked" };
+        if (walker.Failure != null)
+            return Failed(walker.Failure);
+        if (walker.Expansion == null)
+            return Failed("the columns could not be listed");
+
+        // Back to the text without the stand-in: it sat at [caret, caret + stub.Length), and becomes an insertion there.
+        var edits = new List<(int Start, int Length, string Text)>();
+        int expansion = -1;
+        foreach (var e in walker.Edits)
+        {
+            if (ReferenceEquals(e, walker.Expansion))
+            {
+                expansion = edits.Count;
+                edits.Add((caretOffset, 0, lead + e.Text));
+            }
+            else if (e.Start + e.Length <= caretOffset)
+                edits.Add((e.Start, e.Length, e.Text));
+            else if (e.Start >= caretOffset + stub.Length)
+                edits.Add((e.Start - stub.Length, e.Length, e.Text));
+            else
+                return Failed("an edit overlapped the cursor, so nothing was changed");
+        }
+
+        return Finish(sql, walker, edits, expansion);
+    }
+
+    private static bool IsWordChar(char c) => char.IsLetterOrDigit(c) || c is '_' or ']' or '@' or '#' or '$';
+
+    /// <summary>The stand-in column, the query it is in (null for a UNION's ORDER BY), and the other columns already named
+    /// in the same list.</summary>
+    private sealed class PlaceholderFinder : TSqlFragmentVisitor
+    {
+        private readonly Stack<QuerySpecification> _specs = new();
+        private readonly Stack<TSqlFragment> _lists = new();
+        private readonly HashSet<OrderByClause> _setOrderBys = new();
+        private (ColumnReferenceExpression Column, QuerySpecification Spec, IReadOnlyList<ColumnReferenceExpression> Listed)? _found;
+
+        public static (ColumnReferenceExpression Column, QuerySpecification Spec, IReadOnlyList<ColumnReferenceExpression> Listed)? Find(TSqlFragment fragment)
+        {
+            var finder = new PlaceholderFinder();
+            fragment.Accept(finder);
+            return finder._found;
+        }
+
+        public override void ExplicitVisit(QuerySpecification node) { _specs.Push(node); base.ExplicitVisit(node); _specs.Pop(); }
+
+        public override void ExplicitVisit(BinaryQueryExpression node)
+        {
+            if (node.OrderByClause != null)
+                _setOrderBys.Add(node.OrderByClause);
+            base.ExplicitVisit(node);
+        }
+
+        public override void ExplicitVisit(QueryParenthesisExpression node)
+        {
+            if (node.OrderByClause != null)
+                _setOrderBys.Add(node.OrderByClause);
+            base.ExplicitVisit(node);
+        }
+
+        public override void ExplicitVisit(GroupByClause node) { _lists.Push(node); base.ExplicitVisit(node); _lists.Pop(); }
+        public override void ExplicitVisit(OrderByClause node) { _lists.Push(node); base.ExplicitVisit(node); _lists.Pop(); }
+        public override void ExplicitVisit(OverClause node) { _lists.Push(node); base.ExplicitVisit(node); _lists.Pop(); }
+
+        public override void Visit(ColumnReferenceExpression node)
+        {
+            if (_found != null || node.MultiPartIdentifier?.Count != 1 || node.MultiPartIdentifier[0].Value != Placeholder || _lists.Count == 0)
+                return;
+
+            var list = _lists.Peek();
+            IEnumerable<ScalarExpression> items = list switch
+            {
+                GroupByClause g => g.GroupingSpecifications.OfType<ExpressionGroupingSpecification>().Select(x => x.Expression),
+                OrderByClause o => o.OrderByElements.Select(x => x.Expression),
+                OverClause over => over.Partitions,
+                _ => Enumerable.Empty<ScalarExpression>()
+            };
+            var listed = items.OfType<ColumnReferenceExpression>().Where(c => !ReferenceEquals(c, node)).ToList();
+            var spec = list is OrderByClause ob && _setOrderBys.Contains(ob) ? null : _specs.Count > 0 ? _specs.Peek() : null;
+            _found = (node, spec, listed);
+        }
+    }
+
+    /// <summary>
+    /// What is being expanded: a SELECT-list <c>*</c>, or the stand-in column <see cref="PickIntoList"/> puts at the
+    /// caret in a GROUP BY / ORDER BY / PARTITION BY list. The stand-in covers every table of its query, as a bare
+    /// <c>*</c> does, and leaves out the columns the list already names.
+    /// </summary>
+    private sealed class StarTarget(TSqlFragment target, IList<Identifier> qualifier, QuerySpecification spec, StarListLayout layout,
+        Func<IReadOnlyList<StarColumn>, IReadOnlyList<StarColumn>> choose, IReadOnlyList<ColumnReferenceExpression> listed = null)
+    {
+        public TSqlFragment Target { get; } = target;
+        public IList<Identifier> Qualifier { get; } = qualifier;
         public QuerySpecification Spec { get; } = spec;
         public StarListLayout Layout { get; } = layout;
         public Func<IReadOnlyList<StarColumn>, IReadOnlyList<StarColumn>> Choose { get; } = choose;
+        public IReadOnlyList<ColumnReferenceExpression> Listed { get; } = listed ?? Array.Empty<ColumnReferenceExpression>();
+        public bool IsStar => Target is SelectStarExpression;
     }
 
     /// <summary>The SELECT-list star ending exactly at the caret, and the query it belongs to. <c>COUNT(*)</c> is not a
@@ -474,6 +619,12 @@ internal static class ColumnQualifier
 
         public override void ExplicitVisit(ColumnReferenceExpression node)
         {
+            if (star != null && ReferenceEquals(node, star.Target))
+            {
+                Expand(node, null);
+                return;
+            }
+
             // Expanding a star leaves bare columns as written, but a qualifier naming a table that just got an alias
             // must still follow it, or the statement stops resolving.
             if (star != null && node.MultiPartIdentifier?.Count == 1)
@@ -496,9 +647,9 @@ internal static class ColumnQualifier
         // Person.* → p.*
         public override void ExplicitVisit(SelectStarExpression node)
         {
-            if (star != null && ReferenceEquals(node, star.Star))
+            if (star != null && ReferenceEquals(node, star.Target))
             {
-                Expand(node);
+                Expand(node, node.Qualifier?.Identifiers);
                 return;
             }
 
@@ -511,12 +662,13 @@ internal static class ColumnQualifier
         /// Replaces the star with the columns of the tables it covers, in FROM order and each table's declared column order
         /// — what SQL Server itself returns for it. Every column is prefixed, so a name two tables share stays unambiguous.
         /// </summary>
-        private void Expand(SelectStarExpression node)
+        private void Expand(TSqlFragment node, IList<Identifier> qualifier)
         {
-            var tables = StarTables(_current, node);
+            var tables = StarTables(_current, qualifier);
             if (tables == null || tables.Count == 0)
             {
-                Failure = node.Qualifier?.Count > 0 ? $"{string.Join(".", node.Qualifier.Identifiers.Select(i => i.Value))} is not a table in this FROM" : "this SELECT has no FROM";
+                Failure = qualifier?.Count > 0 ? $"{string.Join(".", qualifier.Select(i => i.Value))} is not a table in this FROM"
+                    : star.IsStar ? "this SELECT has no FROM" : "this query has no FROM to take columns from";
                 return;
             }
 
@@ -536,8 +688,14 @@ internal static class ColumnQualifier
                     return;
                 }
                 string tableName = table.Object != null ? string.Join(".", table.Object.Identifiers.Select(i => i.Value)) : table.VisibleName ?? name;
-                columns.AddRange(table.Columns.Ordered.Select(c => new StarColumn(tableName, table.ReferenceText, c,
+                columns.AddRange(table.Columns.Ordered.Where(c => !AlreadyListed(table, c)).Select(c => new StarColumn(tableName, table.ReferenceText, c,
                     table.ReferenceText + "." + SqlIdentifierQuoting.QuoteIfNeeded(c), index)));
+            }
+
+            if (columns.Count == 0)
+            {
+                Failure = "every column is already in the list";
+                return;
             }
 
             IReadOnlyList<StarColumn> chosen = columns;
@@ -562,16 +720,36 @@ internal static class ColumnQualifier
 
         /// <summary>The tables a star covers: all of its FROM, or the one its qualifier names. Null when the qualifier
         /// matches more than one.</summary>
-        private static List<ScopeTable> StarTables(Scope scope, SelectStarExpression node)
+        private static List<ScopeTable> StarTables(Scope scope, IList<Identifier> qualifierIds)
         {
             if (scope == null)
                 return null;
-            if (!(node.Qualifier?.Count > 0))
+            if (!(qualifierIds?.Count > 0))
                 return scope.Tables;
 
-            var qualifier = node.Qualifier.Identifiers.Select(i => i.Value).ToList();
+            var qualifier = qualifierIds.Select(i => i.Value).ToList();
             var matches = scope.Tables.Where(t => QualifierMatches(t, qualifier)).ToList();
             return matches.Count > 1 ? null : matches;
+        }
+
+        /// <summary>
+        /// Whether the list the picker is filling already names this table's column. A qualified reference must name the
+        /// table; a bare one counts only when this is the one table in the query with that column — a bare name two
+        /// tables share is ambiguous, and offering both is the harmless direction.
+        /// </summary>
+        private bool AlreadyListed(ScopeTable table, string column)
+        {
+            foreach (var listed in star.Listed)
+            {
+                var ids = listed.MultiPartIdentifier?.Identifiers;
+                if (ids == null || ids.Count == 0 || !string.Equals(ids[ids.Count - 1].Value, column, StringComparison.OrdinalIgnoreCase))
+                    continue;
+                if (ids.Count == 1
+                    ? _current.Tables.Count(t => t.Columns?.Contains(column) == true) == 1
+                    : QualifierMatches(table, ids.Take(ids.Count - 1).Select(i => i.Value).ToList()))
+                    return true;
+            }
+            return false;
         }
 
         /// <summary>
@@ -682,7 +860,7 @@ internal static class ColumnQualifier
                 Collect(reference, scope.Tables);
 
             // Qualify Columns aliases every table; expanding a star, only the ones the star covers.
-            var toAlias = star == null ? scope.Tables : ReferenceEquals(spec, star.Spec) ? StarTables(scope, star.Star) ?? new List<ScopeTable>() : new List<ScopeTable>();
+            var toAlias = star == null ? scope.Tables : ReferenceEquals(spec, star.Spec) ? StarTables(scope, star.Qualifier) ?? new List<ScopeTable>() : new List<ScopeTable>();
             foreach (var table in scope.Tables)
                 if (table.AliasAfter != null && table.ExistingAlias == null && toAlias.Contains(table))
                     AddAlias(table, table.AliasAfter);

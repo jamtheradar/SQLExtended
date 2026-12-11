@@ -79,7 +79,7 @@ internal sealed class ColumnPickerModel
     public int CheckedCount => Items.Count(i => i.IsChecked);
 
     internal static string Heading(StarColumn c) =>
-        string.Equals(c.Table, c.Alias, StringComparison.OrdinalIgnoreCase) ? c.Table : $"{c.Table} ({c.Alias})";
+        string.IsNullOrEmpty(c.Alias) || string.Equals(c.Table, c.Alias, StringComparison.OrdinalIgnoreCase) ? c.Table : $"{c.Table} ({c.Alias})";
 
     // Renumbered on every change so the badge beside each ticked row reads 1, 2, 3 — its place in the insert — with no
     // gaps left by a column ticked and then unticked.

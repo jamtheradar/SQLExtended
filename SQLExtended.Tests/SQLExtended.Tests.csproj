@@ -59,6 +59,7 @@
   <ItemGroup>
     <Compile Include="..\SQLExtended\Qualify\ColumnQualifier.cs" Link="Qualify\ColumnQualifier.cs" />
     <Compile Include="..\SQLExtended\Qualify\ColumnPickerModel.cs" Link="Qualify\ColumnPickerModel.cs" />
+    <Compile Include="..\SQLExtended\Qualify\ColumnListSlot.cs" Link="Qualify\ColumnListSlot.cs" />
   </ItemGroup>
 
   <!-- Include IntelliSense source files for alias/context/signature tests -->
