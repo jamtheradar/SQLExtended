@@ -12,7 +12,10 @@ using SQLExtended.IntelliSense;
 using SQLExtended.Settings;
 using SQLExtended.Snippets;
 using System;
+using System.Collections.Generic;
 using System.ComponentModel.Composition;
+using System.Windows;
+using System.Windows.Media;
 
 namespace SQLExtended.Qualify;
 
@@ -41,6 +44,8 @@ internal sealed class StarExpandCommandFilterProvider : IVsTextViewCreationListe
 /// <summary>
 /// Tab straight after a SELECT-list <c>*</c> or <c>alias.*</c> expands it to the column list, each column prefixed with its
 /// table's alias (GitHub issue #4) — <see cref="ColumnQualifier.ExpandStar"/> does the work, under one undo step.
+/// Shift+Tab in the same place opens <see cref="ColumnPickerWindow"/> first and expands only the columns ticked there
+/// (issue #24).
 ///
 /// <para>Tab is passed on untouched unless the character before the caret is a <c>*</c> the context analyzer reads as a
 /// SELECT-list star, with no completion list or snippet open. Past that gate the Tab is always swallowed, expanded or not:
@@ -49,6 +54,7 @@ internal sealed class StarExpandCommandFilterProvider : IVsTextViewCreationListe
 internal sealed class StarExpandCommandFilter : IOleCommandTarget
 {
     private const string Title = "Expand *";
+    private const string PickTitle = "Pick columns";
 
     private readonly IWpfTextView _textView;
     private readonly IAsyncCompletionBroker _broker;
@@ -73,26 +79,29 @@ internal sealed class StarExpandCommandFilter : IOleCommandTarget
     {
         ThreadHelper.ThrowIfNotOnUIThread();
 
-        if (pguidCmdGroup == VSConstants.VSStd2K && (VSConstants.VSStd2KCmdID)nCmdID == VSConstants.VSStd2KCmdID.TAB)
+        if (pguidCmdGroup == VSConstants.VSStd2K && (VSConstants.VSStd2KCmdID)nCmdID is VSConstants.VSStd2KCmdID.TAB or VSConstants.VSStd2KCmdID.BACKTAB)
         {
+            bool pick = (VSConstants.VSStd2KCmdID)nCmdID == VSConstants.VSStd2KCmdID.BACKTAB;
             try
             {
-                if (HandleTab())
+                if (HandleTab(pick))
                     return VSConstants.S_OK;
             }
             catch (Exception ex)
             {
                 // Expanding must never cost the user the keystroke - fall through to an ordinary Tab.
-                Diagnostics.SQLExtendedLog.Error("StarExpand", "Tab after * failed", ex);
+                Diagnostics.SQLExtendedLog.Error("StarExpand", pick ? "Shift+Tab after * failed" : "Tab after * failed", ex);
             }
         }
 
         return _next?.Exec(ref pguidCmdGroup, nCmdID, nCmdexecopt, pvaIn, pvaOut) ?? (int)Constants.OLECMDERR_E_NOTSUPPORTED;
     }
 
-    private bool HandleTab()
+    /// <param name="pick">Shift+Tab: ask which columns in the picker, rather than taking them all.</param>
+    private bool HandleTab(bool pick)
     {
-        if (!SQLExtendedSettings.Current.TabExpandsSelectStar || !_textView.Selection.IsEmpty || _textView.Caret.InVirtualSpace)
+        var settings = SQLExtendedSettings.Current;
+        if (!(pick ? settings.ShiftTabPicksStarColumns : settings.TabExpandsSelectStar) || !_textView.Selection.IsEmpty || _textView.Caret.InVirtualSpace)
             return false;
 
         // An open list owns Tab (it commits the selected item), and so does a snippet moving between its fields.
@@ -111,11 +120,26 @@ internal sealed class StarExpandCommandFilter : IOleCommandTarget
         if (analysis.Type != SqlContextAnalyzer.CompletionType.StarExpansion)
             return false;
 
+        string title = pick ? PickTitle : Title;
         var context = ColumnLookupContext.TryCreate(out string notReady);
         if (context == null)
         {
-            QualifyColumnsCommand.SetStatusBarText($"{Title}: {notReady}");
+            QualifyColumnsCommand.SetStatusBarText($"{title}: {notReady}");
             return true;
+        }
+
+        // Asked at most once: the walker reaches the chooser only once a region has parsed and the star's columns are all
+        // known, and the loop below stops at the first region that parses.
+        ColumnPickerWindow picker = null;
+        Func<IReadOnlyList<StarColumn>, IReadOnlyList<StarColumn>> choose = null;
+        if (pick)
+        {
+            choose = columns =>
+            {
+                picker = new ColumnPickerWindow(columns, settings.ColumnPickerTableOrder);
+                PlaceAtCaret(picker, caret);
+                return picker.ShowDialog() == true ? picker.Selected : null;
+            };
         }
 
         var layout = Layout(snapshot, caret - analysis.StarReplaceLength);
@@ -128,14 +152,27 @@ internal sealed class StarExpandCommandFilter : IOleCommandTarget
         foreach (var (start, length) in new[] { SqlContextAnalyzer.GetBatchSpan(text, caret), SqlContextAnalyzer.GetStatementSpan(text, caret) })
         {
             regionStart = start;
-            result = ColumnQualifier.ExpandStar(text.Substring(start, length), caret - start, t => context.Lookup(t, localTables), layout);
+            result = ColumnQualifier.ExpandStar(text.Substring(start, length), caret - start, t => context.Lookup(t, localTables), layout, choose);
             if (!result.DidNotParse)
                 break;
         }
 
+        if (picker != null && picker.TableOrder != settings.ColumnPickerTableOrder)
+            RememberTableOrder(picker.TableOrder);
+
+        if (result.Cancelled)
+            return true;
         if (!result.Success)
         {
-            QualifyColumnsCommand.SetStatusBarText($"{Title}: {result.ErrorMessage}.");
+            QualifyColumnsCommand.SetStatusBarText($"{title}: {result.ErrorMessage}.");
+            return true;
+        }
+
+        // The picker was modal; nothing could have typed into the buffer meanwhile, but say so if something did rather
+        // than splice offsets into a different text.
+        if (_textView.TextBuffer.CurrentSnapshot != snapshot)
+        {
+            QualifyColumnsCommand.SetStatusBarText($"{title}: the query changed while the picker was open, so nothing was inserted.");
             return true;
         }
 
@@ -148,8 +185,64 @@ internal sealed class StarExpandCommandFilter : IOleCommandTarget
         _textView.Caret.MoveTo(new SnapshotPoint(snapshot, regionStart + result.ExpansionEnd));
 
         string aliased = result.TablesAliased == 0 ? "" : result.TablesAliased == 1 ? ", aliased 1 table" : $", aliased {result.TablesAliased} tables";
-        QualifyColumnsCommand.SetStatusBarText($"{Title}: {result.ColumnsExpanded} columns{aliased}.");
+        string count = result.ColumnsExpanded == 1 ? "1 column" : $"{result.ColumnsExpanded} columns";
+        QualifyColumnsCommand.SetStatusBarText($"{title}: {count}{aliased}.");
         return true;
+    }
+
+    private static void RememberTableOrder(bool tableOrder)
+    {
+        try
+        {
+            var saved = SQLExtendedSettings.Load();
+            saved.ColumnPickerTableOrder = tableOrder;
+            saved.Save();
+        }
+        catch (Exception ex)
+        {
+            Diagnostics.SQLExtendedLog.Warning("StarExpand", "Could not save the column picker's order", ex);
+        }
+    }
+
+    /// <summary>
+    /// Just below the caret's line, left edge at the <c>*</c>, the way a completion list sits; pulled back on screen when it
+    /// would run off the bottom or right. The view reports its own coordinates, PointToScreen gives device pixels, and
+    /// the window wants device-independent ones, so the view's DPI converts between them.
+    /// </summary>
+    private void PlaceAtCaret(Window window, int caret)
+    {
+        try
+        {
+            var view = _textView;
+            var line = view.TextViewLines?.GetTextViewLineContainingBufferPosition(new SnapshotPoint(view.TextSnapshot, caret));
+            if (line != null && view.VisualElement.IsVisible)
+            {
+                var bounds = line.GetCharacterBounds(new SnapshotPoint(view.TextSnapshot, Math.Max(0, caret - 1)));
+                var device = view.VisualElement.PointToScreen(new Point(bounds.Left - view.ViewportLeft, line.Bottom - view.ViewportTop));
+                var fromDevice = PresentationSource.FromVisual(view.VisualElement)?.CompositionTarget?.TransformFromDevice ?? Matrix.Identity;
+                var at = fromDevice.Transform(device);
+
+                // The work area of the monitor the caret is on, not the primary one, or SSMS on a second screen would get
+                // its picker pulled across to the first.
+                var screen = System.Windows.Forms.Screen.FromPoint(new System.Drawing.Point((int)device.X, (int)device.Y)).WorkingArea;
+                var area = new Rect(fromDevice.Transform(new Point(screen.Left, screen.Top)), fromDevice.Transform(new Point(screen.Right, screen.Bottom)));
+                window.Left = Math.Max(area.Left, Math.Min(at.X, area.Right - window.Width));
+                window.Top = at.Y + 2;
+                // SizeToContent fixes the height only once shown, so the bottom edge is checked then.
+                window.ContentRendered += (s, e) =>
+                {
+                    if (window.Top + window.ActualHeight > area.Bottom)
+                        window.Top = Math.Max(area.Top, at.Y - line.Height - window.ActualHeight - 2);
+                };
+                return;
+            }
+        }
+        catch (Exception ex)
+        {
+            Diagnostics.SQLExtendedLog.Warning("StarExpand", "Could not place the column picker at the caret", ex);
+        }
+
+        window.WindowStartupLocation = WindowStartupLocation.CenterScreen;
     }
 
     /// <summary>The formatter's own choices: one line, or one column per line lined up under the first, with its commas.</summary>
