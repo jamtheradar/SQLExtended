@@ -89,6 +89,18 @@ public sealed class SQLExtendedSettings
     /// </summary>
     public bool TabExpandsSelectStar { get; set; } = true;
 
+    /// <summary>
+    /// Shift+Tab straight after a SELECT-list <c>*</c> or <c>alias.*</c> opens the column picker: tick the columns
+    /// wanted and Enter puts just those in place of the star, prefixed and aliased as Tab does (GitHub issue #24).
+    /// </summary>
+    public bool ShiftTabPicksStarColumns { get; set; } = true;
+
+    /// <summary>
+    /// The column picker inserts its columns in the tables' own order (FROM order, then declared order) rather than
+    /// the order they were ticked in. Toggled from the picker itself, which saves it.
+    /// </summary>
+    public bool ColumnPickerTableOrder { get; set; }
+
     // --- Editor: rainbow parentheses ---
 
     /// <summary>

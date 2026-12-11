@@ -266,6 +266,11 @@
                         <TextBlock Style="{StaticResource DimLabel}"
                                    Text="With the cursor straight after a * or alias.* in a SELECT list, Tab replaces it with the columns, each prefixed with its table's alias, and gives a table without an alias one. Laid out by the formatter's column and comma settings. Needs the schema cache loaded; COUNT(*) is never touched."/>
 
+                        <CheckBox x:Name="ChkShiftTabPicksStar" Content="Shift+Tab after SELECT * opens the column picker"
+                                  Style="{StaticResource DarkCheck}" Margin="0,8,0,4"/>
+                        <TextBlock Style="{StaticResource DimLabel}"
+                                   Text="Lists the columns the * covers, grouped by table, with a checkbox each and a filter box. Space ticks, Ctrl+A ticks every column shown, Ctrl+D clears them, Enter inserts the ticked columns in the order they were ticked (or the tables' own order, ticked in the picker), and Esc leaves the * as it was."/>
+
                         <TextBlock Style="{StaticResource SectionHeader}" Text="Matching"/>
 
                         <CheckBox x:Name="ChkCamelCase" Content="CamelCase matching (e.g., OD matches OrderDetails)"

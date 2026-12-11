@@ -32,11 +32,11 @@ public class StarExpansionTests(ITestOutputHelper output)
 
     private static readonly StarListLayout SameLine = new();
 
-    private StarExpansionResult Run(string sqlWithCaret, StarListLayout layout = null)
+    private StarExpansionResult Run(string sqlWithCaret, StarListLayout layout = null, Func<IReadOnlyList<StarColumn>, IReadOnlyList<StarColumn>> choose = null)
     {
         int caret = sqlWithCaret.IndexOf('|');
         string sql = sqlWithCaret.Remove(caret, 1);
-        var result = ColumnQualifier.ExpandStar(sql, caret, Lookup, layout ?? SameLine);
+        var result = ColumnQualifier.ExpandStar(sql, caret, Lookup, layout ?? SameLine, choose);
         output.WriteLine(result.Success ? result.Sql : "FAILED: " + result.ErrorMessage);
         if (!result.Success)
             return result;
@@ -225,5 +225,87 @@ public class StarExpansionTests(ITestOutputHelper output)
     public void Unparseable_IsRefused()
     {
         AssertRefused("SELECT *| FROM Person WHERE", "does not parse");
+    }
+
+    // --- The column picker (issue #24): ExpandStar with a chooser ---
+
+    private const string PersonJoinAddress = "SELECT *| FROM Person JOIN Address ON Person.AddressId = Address.AddressId";
+
+    private static Func<IReadOnlyList<StarColumn>, IReadOnlyList<StarColumn>> Pick(params string[] texts) =>
+        offered => texts.Select(t => offered.Single(c => c.Text == t)).ToList();
+
+    [Fact]
+    public void Picker_IsOfferedEveryColumn_InFromAndDeclaredOrder_WithTheAliasItWillGet()
+    {
+        IReadOnlyList<StarColumn> offered = null;
+        Run(PersonJoinAddress, choose: cols => { offered = cols; return cols; });
+
+        Assert.Equal(new[] { "p.PersonId", "p.FName", "p.LName", "p.AddressId", "a.AddressId", "a.City" }, offered.Select(c => c.Text));
+        Assert.Equal(new[] { 0, 0, 0, 0, 1, 1 }, offered.Select(c => c.TableIndex));
+        Assert.Equal("Person", offered[0].Table);
+        Assert.Equal("p", offered[0].Alias);
+        Assert.Equal("City", offered[5].Column);
+    }
+
+    [Fact]
+    public void Picker_InsertsOnlyThePickedColumns_InTheOrderReturned_AndStillAliasesTheTables()
+    {
+        var result = Run(PersonJoinAddress, choose: Pick("a.City", "p.LName"));
+        Assert.True(result.Success, result.ErrorMessage);
+        Assert.Equal("SELECT a.City, p.LName FROM Person p JOIN Address a ON p.AddressId = a.AddressId", result.Sql);
+        Assert.Equal(2, result.ColumnsExpanded);
+        Assert.Equal("SELECT a.City, p.LName".Length, result.ExpansionEnd);
+    }
+
+    [Fact]
+    public void Picker_AnAliasStar_OffersOnlyThatTable()
+    {
+        IReadOnlyList<StarColumn> offered = null;
+        Run("SELECT a.*| FROM Person JOIN Address a ON Person.AddressId = a.AddressId", choose: cols => { offered = cols; return cols.Take(1).ToList(); });
+        Assert.Equal(new[] { "a.AddressId", "a.City" }, offered.Select(c => c.Text));
+    }
+
+    [Fact]
+    public void Picker_FollowsTheStackedLayout()
+    {
+        var layout = new StarListLayout { Stacked = true, Indent = "       ", NewLine = "\n" };
+        var result = Run("SELECT *| FROM dbo.Person", layout, Pick("p.LName", "p.FName"));
+        Assert.Equal("SELECT p.LName,\n       p.FName FROM dbo.Person p", result.Sql);
+    }
+
+    [Fact]
+    public void Picker_BracketsTheNamesThatNeedIt()
+    {
+        var result = Run("SELECT *| FROM Warehouse", choose: cols => cols.Where(c => c.Column != "Id").ToList());
+        Assert.Equal("SELECT w.[Ongoing Qty], w.[Order] FROM Warehouse w", result.Sql);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Picker_ClosedWithNothing_ChangesNothing(bool returnEmpty)
+    {
+        var result = Run(PersonJoinAddress, choose: _ => returnEmpty ? Array.Empty<StarColumn>() : null);
+        Assert.False(result.Success);
+        Assert.True(result.Cancelled);
+        Assert.Null(result.Edits);
+    }
+
+    [Fact]
+    public void Picker_AColumnItWasNotOffered_IsIgnored()
+    {
+        var stray = new StarColumn("Person", "p", "Salary", "p.Salary", 0);
+        var result = Run("SELECT *| FROM Person", choose: cols => new[] { stray, cols[1], cols[1] });
+        Assert.Equal("SELECT p.FName FROM Person p", result.Sql);
+    }
+
+    [Fact]
+    public void Picker_IsNotOpened_WhenTheStarCannotBeExpanded()
+    {
+        bool asked = false;
+        var result = Run("SELECT *| FROM Person JOIN Mystery m ON m.Id = Person.PersonId", choose: cols => { asked = true; return cols; });
+        Assert.False(result.Success);
+        Assert.False(result.Cancelled);
+        Assert.False(asked);
     }
 }

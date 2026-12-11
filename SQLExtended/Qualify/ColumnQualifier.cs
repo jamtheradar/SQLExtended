@@ -54,6 +54,27 @@ internal sealed class StarExpansionResult
 
     public int ColumnsExpanded { get; set; }
     public int TablesAliased { get; set; }
+
+    /// <summary>The column picker was closed without a choice: nothing was changed, and there is nothing to report.</summary>
+    public bool Cancelled { get; set; }
+}
+
+/// <summary>One column a SELECT-list <c>*</c> covers, as the column picker (issue #24) is offered it.</summary>
+internal sealed class StarColumn(string table, string alias, string column, string text, int tableIndex)
+{
+    /// <summary>The table as the FROM names it (<c>dbo.Person</c>), or its alias for a source with no name of its own.</summary>
+    public string Table { get; } = table;
+
+    /// <summary>What goes in front of the column: the table's alias, new or existing, or its name when it has none.</summary>
+    public string Alias { get; } = alias;
+
+    public string Column { get; } = column;
+
+    /// <summary>What is inserted for it: <c>p.[Ongoing Qty]</c>.</summary>
+    public string Text { get; } = text;
+
+    /// <summary>Which of the star's tables it belongs to, in FROM order — two tables can share a name and an alias cannot.</summary>
+    public int TableIndex { get; } = tableIndex;
 }
 
 /// <summary>How an expanded <c>*</c> lays out its column list: on one line, or one column per line under the first.</summary>
@@ -134,8 +155,11 @@ internal static class ColumnQualifier
     /// and a qualifier naming that table by its own name is rewritten to it, as Qualify Columns does — but the rest of
     /// the statement's columns are left as written.
     /// </summary>
+    /// <param name="choose">The column picker (issue #24): handed every column the star covers, in FROM and declared order,
+    /// and returns the ones to insert in the order to insert them. Null or empty back means the user closed it, and nothing
+    /// is changed. Left out, every column is inserted, which is Tab's behaviour.</param>
     public static StarExpansionResult ExpandStar(string sql, int caretOffset, Func<QualifierTableName, IReadOnlyCollection<string>> getColumns,
-        StarListLayout layout)
+        StarListLayout layout, Func<IReadOnlyList<StarColumn>, IReadOnlyList<StarColumn>> choose = null)
     {
         static StarExpansionResult Failed(string message) => new() { Success = false, ErrorMessage = message };
 
@@ -154,8 +178,10 @@ internal static class ColumnQualifier
         if (target == null)
             return Failed("the cursor is not after a * in a SELECT list");
 
-        var walker = new Walker(getColumns ?? (_ => null), new StarTarget(target.Value.Star, target.Value.Spec, layout ?? new StarListLayout()));
+        var walker = new Walker(getColumns ?? (_ => null), new StarTarget(target.Value.Star, target.Value.Spec, layout ?? new StarListLayout(), choose));
         fragment.Accept(walker);
+        if (walker.Cancelled)
+            return new StarExpansionResult { Success = false, Cancelled = true, ErrorMessage = "no columns were picked" };
         if (walker.Failure != null)
             return Failed(walker.Failure);
         if (walker.Expansion == null)
@@ -182,11 +208,13 @@ internal static class ColumnQualifier
         };
     }
 
-    private sealed class StarTarget(SelectStarExpression star, QuerySpecification spec, StarListLayout layout)
+    private sealed class StarTarget(SelectStarExpression star, QuerySpecification spec, StarListLayout layout,
+        Func<IReadOnlyList<StarColumn>, IReadOnlyList<StarColumn>> choose)
     {
         public SelectStarExpression Star { get; } = star;
         public QuerySpecification Spec { get; } = spec;
         public StarListLayout Layout { get; } = layout;
+        public Func<IReadOnlyList<StarColumn>, IReadOnlyList<StarColumn>> Choose { get; } = choose;
     }
 
     /// <summary>The SELECT-list star ending exactly at the caret, and the query it belongs to. <c>COUNT(*)</c> is not a
@@ -297,6 +325,9 @@ internal static class ColumnQualifier
 
         /// <summary>Why the star could not be expanded, in words for the status bar.</summary>
         public string Failure { get; private set; }
+
+        /// <summary>The column picker was closed without a choice.</summary>
+        public bool Cancelled { get; private set; }
 
         private readonly HashSet<TSqlFragment> _skip = new();
         private readonly HashSet<OrderByClause> _setOrderBys = new();
@@ -489,9 +520,10 @@ internal static class ColumnQualifier
                 return;
             }
 
-            var items = new List<string>();
-            foreach (var table in tables)
+            var columns = new List<StarColumn>();
+            for (int index = 0; index < tables.Count; index++)
             {
+                var table = tables[index];
                 string name = table.ExposedName ?? table.Object?.BaseIdentifier?.Value ?? "a source in the FROM";
                 if (table.Columns == null)
                 {
@@ -503,9 +535,26 @@ internal static class ColumnQualifier
                     Failure = $"{name} has no alias to put in front of its columns";
                     return;
                 }
-                items.AddRange(table.Columns.Ordered.Select(c => table.ReferenceText + "." + SqlIdentifierQuoting.QuoteIfNeeded(c)));
+                string tableName = table.Object != null ? string.Join(".", table.Object.Identifiers.Select(i => i.Value)) : table.VisibleName ?? name;
+                columns.AddRange(table.Columns.Ordered.Select(c => new StarColumn(tableName, table.ReferenceText, c,
+                    table.ReferenceText + "." + SqlIdentifierQuoting.QuoteIfNeeded(c), index)));
             }
 
+            IReadOnlyList<StarColumn> chosen = columns;
+            if (star.Choose != null)
+            {
+                // Only columns that were offered: anything else came from a bug in the picker, and inserting it would put a
+                // column of the picker's invention into the user's query.
+                var offered = new HashSet<StarColumn>(columns);
+                chosen = star.Choose(columns)?.Where(offered.Contains).Distinct().ToList();
+                if (chosen == null || chosen.Count == 0)
+                {
+                    Cancelled = true;
+                    return;
+                }
+            }
+
+            var items = chosen.Select(c => c.Text).ToList();
             Expansion = new Edit(node.StartOffset, node.FragmentLength, star.Layout.Join(items));
             Edits.Add(Expansion);
             ColumnsExpanded = items.Count;
