@@ -48,6 +48,9 @@ stand-in, so decryption stays off: it ALTERs the module) into `%LOCALAPPDATA%\SQ
 and that folder is read like any export. So "compare against the server" and "compare against an export of it" can't disagree,
 and the engine never learns about SQL. SMO and SqlClient versions track `SQLExtended.csproj` for the same reason.
 
+- **It uses the Schema Cache window's export settings** (permissions, CREATE OR ALTER, users, roles and assemblies), so
+  a side scripted from the server compares cleanly against an export taken by hand with the same settings. The shell
+  has no such settings and always uses the defaults (all on; `SchemaExporter\DecryptionSettings.cs`).
 - **The side's cache folder is deleted before every export.** A script left from the last run reads as an object the
   database still has. One folder per side, so the same database on both sides doesn't race itself.
 - **What the export couldn't write is a warning on the set** (`UnreadFolders`, `UnwrittenFiles`, a failed database

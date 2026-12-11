@@ -11,6 +11,13 @@
   // and briefly ALTERs each encrypted module inside a rolled-back transaction. Off by default.
   "decryptEncryptedModules": false,
 
+  // What each file holds, beyond SMO's script (all on by default, as in the Schema Cache window's settings):
+  // GRANT / DENY statements in each object's file; views, procedures, functions and triggers as CREATE OR ALTER;
+  // and the Security\Users, Security\Roles and Assemblies folders, with each principal's role memberships.
+  "exportPermissions": true,
+  "exportCreateOrAlter": true,
+  "exportUsersRolesAssemblies": true,
+
   // Skip a database whose schema fingerprint (one catalog query) is unchanged since its last clean export, but export
   // every database in full at least every fullScanEveryDays days (0 = never). --full overrides it for one run.
   "skipUnchangedDatabases": true,

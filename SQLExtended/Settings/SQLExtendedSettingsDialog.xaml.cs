@@ -119,6 +119,9 @@ public partial class SQLExtendedSettingsDialog : Window
             ChkServerGrouping.IsChecked = _settings.ServerGroupingEnabled;
             ChkDecryptEncryptedModules.IsChecked = _settings.DecryptEncryptedModules;
             CboSchemaExportLayout.SelectedIndex = (int)_settings.SchemaExportLayout;
+            ChkSchemaExportPermissions.IsChecked = _settings.SchemaExportPermissions;
+            ChkSchemaExportCreateOrAlter.IsChecked = _settings.SchemaExportCreateOrAlter;
+            ChkSchemaExportUsersRolesAssemblies.IsChecked = _settings.SchemaExportUsersRolesAssemblies;
 
             // Search
             CboSearchScope.SelectedIndex = (int)_settings.DefaultSearchScope;
@@ -236,6 +239,9 @@ public partial class SQLExtendedSettingsDialog : Window
         _settings.ServerGroupingEnabled = ChkServerGrouping.IsChecked == true;
         _settings.DecryptEncryptedModules = ChkDecryptEncryptedModules.IsChecked == true;
         _settings.SchemaExportLayout = (Export.ExportLayout)Math.Max(0, CboSchemaExportLayout.SelectedIndex);
+        _settings.SchemaExportPermissions = ChkSchemaExportPermissions.IsChecked == true;
+        _settings.SchemaExportCreateOrAlter = ChkSchemaExportCreateOrAlter.IsChecked == true;
+        _settings.SchemaExportUsersRolesAssemblies = ChkSchemaExportUsersRolesAssemblies.IsChecked == true;
 
         // Search
         _settings.DefaultSearchScope = (SearchScope)CboSearchScope.SelectedIndex;
