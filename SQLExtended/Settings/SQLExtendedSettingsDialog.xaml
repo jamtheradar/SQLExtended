@@ -371,6 +371,13 @@
                                 Click="OpenFormatterOptions_Click"
                                 HorizontalAlignment="Left"
                                 Margin="0,12,0,0"/>
+
+                        <TextBlock Style="{StaticResource SectionHeader}" Text="While typing" Margin="0,16,0,6"/>
+
+                        <CheckBox x:Name="ChkFormatOnSemicolon" Content="Format a statement when you type its semicolon"
+                                  Style="{StaticResource DarkCheck}" Margin="0,0,0,4"/>
+                        <TextBlock Style="{StaticResource DimLabel}"
+                                   Text="Formats only the statement the ; ends, with the active profile. Inside a BEGIN … END block or a procedure, the rest of the block is left as it is. Does nothing for a ; in a string or comment, or when the statement doesn't parse yet. Ctrl+Z undoes just the formatting."/>
                     </StackPanel>
 
                     <StackPanel Grid.Row="1" VerticalAlignment="Bottom">
