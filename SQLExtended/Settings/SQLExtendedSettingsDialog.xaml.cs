@@ -91,6 +91,7 @@ public partial class SQLExtendedSettingsDialog : Window
             ChkCommitOnEnter.IsChecked = _settings.CommitOnEnter;
             ChkCommitOnSpace.IsChecked = _settings.CommitOnSpace;
             ChkRecaseKeywords.IsChecked = _settings.RecaseKeywordsWhileTyping;
+            ChkFormatOnSemicolon.IsChecked = _settings.FormatOnSemicolon;
             ChkAutoCloseQuotes.IsChecked = _settings.AutoCloseQuotes;
             ChkTabExpandsStar.IsChecked = _settings.TabExpandsSelectStar;
             ChkShiftTabPicksStar.IsChecked = _settings.ShiftTabPicksStarColumns;
@@ -216,6 +217,7 @@ public partial class SQLExtendedSettingsDialog : Window
         _settings.CommitOnEnter = ChkCommitOnEnter.IsChecked == true;
         _settings.CommitOnSpace = ChkCommitOnSpace.IsChecked == true;
         _settings.RecaseKeywordsWhileTyping = ChkRecaseKeywords.IsChecked == true;
+        _settings.FormatOnSemicolon = ChkFormatOnSemicolon.IsChecked == true;
         _settings.AutoCloseQuotes = ChkAutoCloseQuotes.IsChecked == true;
         _settings.TabExpandsSelectStar = ChkTabExpandsStar.IsChecked == true;
         _settings.ShiftTabPicksStarColumns = ChkShiftTabPicksStar.IsChecked == true;

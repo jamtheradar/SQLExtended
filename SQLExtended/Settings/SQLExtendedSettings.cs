@@ -78,6 +78,13 @@ public sealed class SQLExtendedSettings
     public bool RecaseKeywordsWhileTyping { get; set; } = true;
 
     /// <summary>
+    /// Typing a semicolon that ends a statement formats that statement with the active formatter profile (issue #27).
+    /// Off by default: code that reformats itself while you type is a surprise until you ask for it. Only the statement
+    /// the semicolon ends, never the block around it, and nothing at all when the batch does not parse.
+    /// </summary>
+    public bool FormatOnSemicolon { get; set; }
+
+    /// <summary>
     /// Typing a single quote in code inserts the closing one too, with the caret between them. Not inside a
     /// string, comment or bracketed name, and not straight after a word (O'Brien) except the N of N'…'.
     /// </summary>
