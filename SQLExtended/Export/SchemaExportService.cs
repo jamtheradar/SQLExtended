@@ -7,6 +7,7 @@ using System.Data;
 using System.IO;
 using System.Linq;
 using System.Text;
+using System.Text.RegularExpressions;
 using System.Threading;
 
 namespace SQLExtended.Export;
@@ -263,14 +264,15 @@ internal static class SchemaExportService
         SchemaFolderExportResult result, Action<string> progress, string connectionString, QueryTally queries, ExportLayout layout,
         SchemaExportOptions exportOptions, CancellationToken ct)
     {
-        var groups = CollectGroups(db, options, exportOptions, result, progress, ct);
-        if (groups.Count == 0) return;
-
         bool mssqlDump = layout == ExportLayout.MssqlDump;
+
+        var groups = CollectGroups(db, options, exportOptions, result, progress, ct, mssqlDump);
+        if (groups.Count == 0) return;
 
         // Read before anything is written, and fatal to the database if it fails: these statements are in almost every file,
         // so carrying on without them would rewrite every file as if each object had lost its permissions.
         var security = ReadSecurity(db, exportOptions, progress);
+        var dumpContext = mssqlDump ? ReadMssqlDumpContext(db, progress) : null;
         var encryptedTriggers = EncryptedTriggersByTable(db, result);
         Scripter tableScripter = null;   // triggers off, for the tables in encryptedTriggers; made on first use
         Scripter otherScripter = null;   // MSSQLDump layout: its options for everything but tables and views; made on first use
@@ -300,9 +302,16 @@ internal static class SchemaExportService
             string dir = Path.Combine(folder, typeFolder);
             Directory.CreateDirectory(dir);
 
-            // MSSQLDump's order decides which of two names differing only in case gets the "~2", so it is followed here.
+            // MSSQLDump's order decides which of two names differing only in case gets the "~2", so it is followed here: one SMO
+            // collection after another (alias types before table types in "type"), each in ordinal order.
             if (mssqlDump)
-                group.Objects.Sort((a, b) => { var (sa, na) = NameOf(a); var (sb, nb) = NameOf(b); return MssqlDumpLayout.CompareNames(sa, na, sb, nb); });
+                group.Objects.Sort((a, b) =>
+                {
+                    int byCollection = MssqlDumpCollectionRank(a).CompareTo(MssqlDumpCollectionRank(b));
+                    if (byCollection != 0) return byCollection;
+                    var (sa, na) = NameOf(a); var (sb, nb) = NameOf(b);
+                    return MssqlDumpLayout.CompareNames(sa, na, sb, nb);
+                });
             progress?.Invoke($"Scripting {db.Name} — {group.Folder} ({group.Objects.Count:N0})…");
             var groupClock = System.Diagnostics.Stopwatch.StartNew();
             queries.Reset();
@@ -349,11 +358,11 @@ internal static class SchemaExportService
                             Options = mssqlDump ? BuildMssqlDumpOptions(tableOrView: true, triggers: false) : BuildScriptingOptions(triggers: false),
                             PrefetchObjects = false,
                         };
-                        script = ScriptTableWithEncryptedTriggers(table, triggerNames, scripter, tableScripter, decrypted, result, $"{db.Name}/{group.Folder}/{name}", layout, exportOptions);
+                        script = ScriptTableWithEncryptedTriggers(table, triggerNames, scripter, tableScripter, decrypted, result, $"{db.Name}/{group.Folder}/{name}", layout, exportOptions, dumpContext);
                     }
                     else
                     {
-                        script = ScriptOne(ScripterFor(obj), obj, layout, exportOptions);
+                        script = ScriptOne(ScripterFor(obj), obj, layout, exportOptions, dumpContext);
                     }
 
                     if (security != null && !string.IsNullOrWhiteSpace(script))
@@ -375,8 +384,21 @@ internal static class SchemaExportService
                     if (script.IndexOf(EncryptedModuleCrypto.SmoEncryptedMarker, StringComparison.OrdinalIgnoreCase) >= 0)
                         result.Warnings.Add($"{db.Name}/{group.Folder}/{name}: the script contains an encrypted object SMO could not transfer, so part of this file is a placeholder.");
 
-                    File.WriteAllText(filePath, script, mssqlDump ? MssqlDumpEncoding : ScriptEncoding);
-                    result.FilesWritten++;
+                    if (mssqlDump)
+                    {
+                        // The object's own file and its companion files (.keys.sql, .triggers.sql, …), as Write-MssqlInstall splits them.
+                        foreach (var (phase, text) in MssqlDumpLayout.Split(script, typeFolder, obj is DatabaseDdlTrigger, db.Name, dumpContext.DatabaseNames))
+                        {
+                            string path = phase == MssqlDumpLayout.MainPhase ? filePath : Path.Combine(dir, MssqlDumpLayout.CompanionFileName(fileName, phase));
+                            File.WriteAllText(path, text, MssqlDumpEncoding);
+                            result.FilesWritten++;
+                        }
+                    }
+                    else
+                    {
+                        File.WriteAllText(filePath, script, ScriptEncoding);
+                        result.FilesWritten++;
+                    }
 
                     if (result.FilesWritten % 25 == 0)
                         progress?.Invoke($"Exporting {db.Name} — {group.Folder}, {result.FilesWritten:N0} file{(result.FilesWritten == 1 ? "" : "s")} written…");
@@ -403,7 +425,122 @@ internal static class SchemaExportService
             // don't differ by an empty directory. Nor does Security or Types when none of theirs had anything.
             TryDeleteEmptyUpTo(dir, folder);
         }
+
+        if (mssqlDump)
+            WriteMssqlDumpDatabasePermissions(db, folder, dumpContext, result, progress);
     }
+
+    /// <summary>What the MSSQLDump layout reads once per database, before scripting (<see cref="ReadMssqlDumpContext"/>).</summary>
+    private sealed class MssqlDumpContext
+    {
+        /// <summary>Every role in the database, fixed ones and public included: the grantees -Security Roles keeps.</summary>
+        public HashSet<string> Roles { get; } = new(StringComparer.Ordinal);
+
+        /// <summary>Each DDL trigger's first/last events, in <see cref="MssqlDumpLayout.DatabaseTriggerOrderSql"/>'s order.</summary>
+        public Dictionary<string, List<(string Event, string Order)>> TriggerOrders { get; } = new(StringComparer.Ordinal);
+
+        /// <summary>The server's comparer for database names, for shortening references to the database itself.</summary>
+        public IComparer<string> DatabaseNames { get; set; }
+    }
+
+    /// <summary>
+    /// Reads what the MSSQLDump layout needs before scripting. Throws, failing the database, where MSSQLDump refuses the
+    /// export: a role holding one permission from two grantors, which its -Security Roles cannot issue as dbo.
+    /// </summary>
+    private static MssqlDumpContext ReadMssqlDumpContext(Database db, Action<string> progress)
+    {
+        progress?.Invoke($"Reading {db.Name} — roles and DDL trigger order…");
+        var context = new MssqlDumpContext();
+
+        using (DataSet conflict = db.ExecuteWithResults(MssqlDumpLayout.RolePermissionConflictSql))
+        {
+            if (conflict.Tables.Count > 0 && conflict.Tables[0].Rows.Count > 0)
+                throw new InvalidOperationException("a role holds the same permission from two grantors, which MSSQLDump's -Security Roles cannot issue as dbo, so it refuses to export this database. The MSSQLDump layout follows it.");
+        }
+
+        foreach (DatabaseRole role in db.Roles) context.Roles.Add(role.Name);
+
+        if (db.Triggers.Count > 0)
+        {
+            using DataSet orders = db.ExecuteWithResults(MssqlDumpLayout.DatabaseTriggerOrderSql);
+            foreach (DataRow row in orders.Tables[0].Rows)
+            {
+                string name = Convert.ToString(row[0]);
+                if (!context.TriggerOrders.TryGetValue(name, out var list)) context.TriggerOrders[name] = list = new List<(string, string)>();
+                list.Add((Convert.ToString(row[1]), Convert.ToBoolean(row[2]) ? "First" : "Last"));
+            }
+        }
+
+        try { context.DatabaseNames = db.Parent.GetStringComparer(); }
+        catch { context.DatabaseNames = StringComparer.OrdinalIgnoreCase; }
+        return context;
+    }
+
+    /// <summary>
+    /// <c>security/Database.sql</c>, as MSSQLDump writes it: the database-level permissions of roles (and public), sorted, then
+    /// the permissions on the built-in schemas, then those on the built-in users. No file when there are none.
+    /// </summary>
+    private static void WriteMssqlDumpDatabasePermissions(Database db, string folder, MssqlDumpContext context, SchemaFolderExportResult result, Action<string> progress)
+    {
+        string where = $"{db.Name}/{MssqlDumpLayout.SecurityFolder}/{MssqlDumpLayout.DatabasePermissionsFile}";
+        try
+        {
+            var statements = new List<string>();
+            foreach (DatabasePermissionInfo permission in db.EnumDatabasePermissions())
+            {
+                if (!context.Roles.Contains(permission.Grantee)) continue;
+                string line = MssqlDumpLayout.DatabasePermission(permission.PermissionState.ToString(), permission.PermissionType.ToString(), permission.Grantee);
+                if (line != null) statements.Add(line);
+            }
+            statements.Sort(StringComparer.Ordinal);
+
+            // The target already has these schemas and users, so only their permissions travel, after the principals exist.
+            var schemaScripter = new Scripter(db.Parent) { Options = BuildMssqlDumpOptions(tableOrView: false), PrefetchObjects = false };
+            var schemas = db.Schemas.Cast<Schema>().Where(s => Array.IndexOf(MssqlDumpLayout.BuiltInSchemas, s.Name) >= 0).ToList();
+            schemas.Sort((a, b) => MssqlDumpLayout.CompareNames(null, a.Name, null, b.Name));
+            foreach (Schema schema in schemas)
+                statements.AddRange(PermissionStatements(schemaScripter, schema, context));
+
+            var userScripter = new Scripter(db.Parent) { Options = new ScriptingOptions { Permissions = true }, PrefetchObjects = false };
+            using (DataSet users = db.ExecuteWithResults(MssqlDumpLayout.BuiltInUsersWithPermissionSql))
+            {
+                foreach (DataRow row in users.Tables[0].Rows)
+                {
+                    var user = db.Users[Convert.ToString(row[0])];
+                    if (user != null) statements.AddRange(PermissionStatements(userScripter, user, context));
+                }
+            }
+
+            if (statements.Count == 0) return;
+            string dir = Path.Combine(folder, MssqlDumpLayout.SecurityFolder);
+            Directory.CreateDirectory(dir);
+            File.WriteAllText(Path.Combine(dir, MssqlDumpLayout.DatabasePermissionsFile), MssqlDumpLayout.DatabasePermissionsScript(statements), MssqlDumpEncoding);
+            result.FilesWritten++;
+        }
+        catch (Exception ex)
+        {
+            result.Failed++;
+            result.UnwrittenFiles.Add(Path.Combine(folder, MssqlDumpLayout.SecurityFolder, MssqlDumpLayout.DatabasePermissionsFile));
+            result.Warnings.Add($"{where}: {RootMessage(ex)}");
+        }
+    }
+
+    /// <summary>The GRANT, DENY and REVOKE statements SMO scripts for one object, scoped to roles (<c>Get-MssqlSmoPermissionStatement</c>).</summary>
+    private static IEnumerable<string> PermissionStatements(Scripter scripter, SqlSmoObject obj, MssqlDumpContext context)
+    {
+        foreach (string statement in scripter.Script(new[] { obj }))
+        {
+            if (statement == null || !Regex.IsMatch(statement, @"\A\s*(?:GRANT|DENY|REVOKE)\b", RegexOptions.IgnoreCase)) continue;
+            string scoped = MssqlDumpLayout.ScopePermission(statement, context.Roles);
+            if (scoped != null) yield return scoped;
+        }
+    }
+
+    /// <summary>
+    /// The position of an object's SMO collection among the ones MSSQLDump scripts into the same folder. Only "type" has
+    /// more than one: UserDefinedDataTypes, then UserDefinedTableTypes.
+    /// </summary>
+    private static int MssqlDumpCollectionRank(SqlSmoObject obj) => obj is UserDefinedTableType ? 1 : 0;
 
     /// <summary>
     /// Reads every permission and role membership in the database in one query, for <see cref="SecurityIndex.ScriptFor"/>.
@@ -537,10 +674,24 @@ JOIN sys.database_principals AS m ON m.principal_id = rm.member_principal_id;";
     /// output is already stable across servers, and re-sorting it here would risk splitting a module's
     /// leading SET batches from its body for no gain.
     /// </summary>
-    private static string ScriptOne(Scripter scripter, SqlSmoObject obj, ExportLayout layout = ExportLayout.SQLExtended, SchemaExportOptions exportOptions = null)
+    private static string ScriptOne(Scripter scripter, SqlSmoObject obj, ExportLayout layout = ExportLayout.SQLExtended, SchemaExportOptions exportOptions = null,
+        MssqlDumpContext mssqlDump = null)
     {
         if (layout == ExportLayout.MssqlDump)
-            return MssqlDumpLayout.Script(scripter.Script(new[] { obj }).Cast<string>());
+        {
+            // Export-MssqlDump.ps1's order: blank batches out, permissions scoped to roles, then a DDL trigger's state and order.
+            var batches = scripter.Script(new[] { obj }).Cast<string>()
+                .Where(b => !string.IsNullOrWhiteSpace(b))
+                .Select(b => mssqlDump == null ? b : MssqlDumpLayout.ScopePermission(b, mssqlDump.Roles))
+                .Where(b => b != null)
+                .ToList();
+            if (batches.Count > 0 && obj is DatabaseDdlTrigger ddlTrigger && mssqlDump != null)
+            {
+                mssqlDump.TriggerOrders.TryGetValue(ddlTrigger.Name, out var orders);
+                batches = MssqlDumpLayout.DdlTriggerBatches(batches, ddlTrigger.Name, ddlTrigger.IsEnabled, orders);
+            }
+            return MssqlDumpLayout.Script(batches);
+        }
 
         bool createOrAlter = exportOptions?.CreateOrAlter == true;
         var sb = new StringBuilder();
@@ -581,7 +732,12 @@ JOIN sys.database_principals AS m ON m.principal_id = rm.member_principal_id;";
             WithDependencies = false,
             SchemaQualify = true,
             SchemaQualifyForeignKeysReferences = true,
-            Permissions = false,
+            // -Security Roles, MSSQLDump's default: SMO's own permission statements (scoped to roles afterwards, by
+            // MssqlDumpLayout.ScopePermission) and role memberships. SMO reads permissions object by object, which is the
+            // per-object cost ReadSecurity exists to avoid; here it is the price of matching MSSQLDump's text exactly.
+            Permissions = true,
+            IncludeDatabaseRoleMemberships = true,
+            Bindings = true,
             ExtendedProperties = true,
             IncludeIfNotExists = false,
         };
@@ -615,7 +771,8 @@ JOIN sys.database_principals AS m ON m.principal_id = rm.member_principal_id;";
     /// folder and a warning, not the export.
     /// </summary>
     private static List<ExportGroup> CollectGroups(
-        Database db, ScriptingOptions options, SchemaExportOptions exportOptions, SchemaFolderExportResult result, Action<string> progress, CancellationToken ct)
+        Database db, ScriptingOptions options, SchemaExportOptions exportOptions, SchemaFolderExportResult result, Action<string> progress, CancellationToken ct,
+        bool mssqlDump = false)
     {
         var groups = new List<ExportGroup>();
 
@@ -696,7 +853,11 @@ JOIN sys.database_principals AS m ON m.principal_id = rm.member_principal_id;";
                 foreach (User u in db.Users) if (!u.IsSystemObject) list.Add(u);
                 return list;
             });
+        }
 
+        // The MSSQLDump layout writes roles too: its default -Security Roles has a role folder (and no users).
+        if (exportOptions.UsersRolesAssemblies || mssqlDump)
+        {
             Add(ExportFileNaming.Roles, null, () =>
             {
                 var list = new List<SqlSmoObject>();
@@ -706,10 +867,13 @@ JOIN sys.database_principals AS m ON m.principal_id = rm.member_principal_id;";
             });
         }
 
+        // MSSQLDump compares its built-in schema names case-sensitively, so on a case-sensitive database a schema called DBO
+        // is exported there. Following it keeps the two exports aligned.
         Add(ExportFileNaming.Schemas, null, () =>
         {
             var list = new List<SqlSmoObject>();
-            foreach (Schema s in db.Schemas) if (!SystemSchemas.Contains(s.Name)) list.Add(s);
+            foreach (Schema s in db.Schemas)
+                if (mssqlDump ? Array.IndexOf(MssqlDumpLayout.BuiltInSchemas, s.Name) < 0 : !SystemSchemas.Contains(s.Name)) list.Add(s);
             return list;
         });
 
@@ -1016,15 +1180,15 @@ WHERE OBJECTPROPERTY(tr.object_id, 'IsEncrypted') = 1;";
     private static string ScriptTableWithEncryptedTriggers(
         Table table, HashSet<string> encryptedNames, Scripter scripter, Scripter tableScripter,
         Dictionary<string, string> decrypted, SchemaFolderExportResult result, string where, ExportLayout layout = ExportLayout.SQLExtended,
-        SchemaExportOptions exportOptions = null)
+        SchemaExportOptions exportOptions = null, MssqlDumpContext mssqlDump = null)
     {
-        var sb = new StringBuilder(ScriptOne(tableScripter, table, layout, exportOptions));
+        var sb = new StringBuilder(ScriptOne(tableScripter, table, layout, exportOptions, mssqlDump));
 
         foreach (Trigger trigger in table.Triggers)
         {
             if (!encryptedNames.Contains(trigger.Name))
             {
-                sb.Append(ScriptOne(scripter, trigger, layout, exportOptions));
+                sb.Append(ScriptOne(scripter, trigger, layout, exportOptions, mssqlDump));
                 continue;
             }
 

@@ -24,6 +24,7 @@ public class MssqlDumpLayoutTests
     [InlineData("Synonyms", "synonym")]
     [InlineData(@"Security\Schemas", "schema")]
     [InlineData("Database Triggers", "trigger")]
+    [InlineData(@"Security\Roles", "role")]
     public void Each_type_goes_in_the_folder_MSSQLDump_uses(string sqlExtendedFolder, string expected)
     {
         Assert.Equal(expected, MssqlDumpLayout.FolderFor(sqlExtendedFolder));
@@ -32,7 +33,6 @@ public class MssqlDumpLayoutTests
     [Theory]
     [InlineData("Assemblies")]
     [InlineData(@"Security\Users")]
-    [InlineData(@"Security\Roles")]
     public void A_type_MSSQLDump_does_not_export_has_no_folder(string sqlExtendedFolder)
     {
         Assert.Null(MssqlDumpLayout.FolderFor(sqlExtendedFolder));
@@ -87,38 +87,39 @@ public class MssqlDumpLayoutTests
     }
 
     [Fact]
-    public void Names_sort_case_sensitively_lower_case_first()
+    public void Names_sort_ordinally_upper_case_first()
     {
-        var names = new List<(string, string)> { ("dbo", "Foo"), ("dbo", "foo"), ("Audit", "x") };
+        // v2.0.3 sorts with StringComparer.Ordinal; before, it was the current culture (lower case first).
+        var names = new List<(string, string)> { ("dbo", "foo"), ("dbo", "Foo"), ("audit", "x"), ("Audit", "x") };
         names.Sort((a, b) => MssqlDumpLayout.CompareNames(a.Item1, a.Item2, b.Item1, b.Item2));
-        Assert.Equal(new[] { ("Audit", "x"), ("dbo", "foo"), ("dbo", "Foo") }, names);
+        Assert.Equal(new[] { ("Audit", "x"), ("audit", "x"), ("dbo", "Foo"), ("dbo", "foo") }, names);
     }
 
     [Fact]
-    public void Batches_are_trimmed_at_the_end_and_each_followed_by_GO_with_no_blank_line()
+    public void Batches_are_trimmed_at_the_end_and_each_followed_by_GO_with_no_blank_line_all_in_LF()
     {
         string script = MssqlDumpLayout.Script(new[] { "SET ANSI_NULLS ON  \r\n", "   ", "  CREATE TABLE [dbo].[T]([Id] int)\n" });
-        Assert.Equal("SET ANSI_NULLS ON\r\nGO\r\n  CREATE TABLE [dbo].[T]([Id] int)\r\nGO\r\n", script);
+        Assert.Equal("SET ANSI_NULLS ON\nGO\n  CREATE TABLE [dbo].[T]([Id] int)\nGO\n", script);
     }
 
     [Fact]
     public void A_batch_that_already_ends_in_GO_gets_no_second_one()
     {
-        Assert.Equal("SELECT 1\r\ngo\r\n", MssqlDumpLayout.Script(new[] { "SELECT 1\r\ngo" }));
+        Assert.Equal("SELECT 1\r\ngo\n", MssqlDumpLayout.Script(new[] { "SELECT 1\r\ngo" }));
     }
 
     [Fact]
     public void Line_endings_inside_a_definition_are_kept()
     {
-        Assert.Equal("CREATE VIEW v AS\nSELECT 1\r\nGO\r\n", MssqlDumpLayout.Script(new[] { "CREATE VIEW v AS\nSELECT 1" }));
+        Assert.Equal("CREATE VIEW v AS\r\nSELECT 1\nGO\n", MssqlDumpLayout.Script(new[] { "CREATE VIEW v AS\r\nSELECT 1" }));
     }
 
     [Theory]
-    [InlineData("CREATE PROCEDURE GetOrders AS SELECT 1", "CREATE PROCEDURE [Sales].GetOrders AS SELECT 1")]
-    [InlineData("CREATE PROCEDURE [GetOrders] AS SELECT 1", "CREATE PROCEDURE [Sales].[GetOrders] AS SELECT 1")]
-    [InlineData("CREATE OR ALTER VIEW v AS SELECT 1 AS a", "CREATE OR ALTER VIEW [Sales].v AS SELECT 1 AS a")]
-    [InlineData("CREATE FUNCTION f() RETURNS int AS BEGIN RETURN 1 END", "CREATE FUNCTION [Sales].f() RETURNS int AS BEGIN RETURN 1 END")]
-    [InlineData("CREATE TRIGGER trg ON [Sales].[T] AFTER INSERT AS SELECT 1", "CREATE TRIGGER [Sales].trg ON [Sales].[T] AFTER INSERT AS SELECT 1")]
+    [InlineData("CREATE PROCEDURE GetOrders AS SELECT 1", "CREATE PROCEDURE Sales.GetOrders AS SELECT 1")]
+    [InlineData("CREATE PROCEDURE [GetOrders] AS SELECT 1", "CREATE PROCEDURE Sales.[GetOrders] AS SELECT 1")]
+    [InlineData("CREATE OR ALTER VIEW v AS SELECT 1 AS a", "CREATE OR ALTER VIEW Sales.v AS SELECT 1 AS a")]
+    [InlineData("CREATE FUNCTION f() RETURNS int AS BEGIN RETURN 1 END", "CREATE FUNCTION Sales.f() RETURNS int AS BEGIN RETURN 1 END")]
+    [InlineData("CREATE TRIGGER trg ON [Sales].[T] AFTER INSERT AS SELECT 1", "CREATE TRIGGER Sales.trg ON [Sales].[T] AFTER INSERT AS SELECT 1")]
     public void An_unqualified_module_name_gets_the_object_schema(string sql, string expected)
     {
         Assert.Equal(expected, MssqlDumpLayout.QualifyModuleNames(sql, "Sales"));
