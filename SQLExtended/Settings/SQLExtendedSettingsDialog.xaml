@@ -432,7 +432,7 @@
                             </ComboBox>
                         </StackPanel>
                         <TextBlock Style="{StaticResource DimLabel}"
-                                   Text="How the Schema Cache window's Export writes its files. SQLExtended: a folder per type (Stored Procedures, Security\Users), files named schema.name.sql. MSSQLDump-compatible: the folders, file names and file text MSSQLDump writes (sp, schema.name.StoredProcedure.sql, UTF-8 without a BOM), so an export from either tool compares file-for-file against the other. MSSQLDump's Install.sql is not written."/>
+                                   Text="How the Schema Cache window's Export writes its files. SQLExtended: a folder per type (Stored Procedures, Security\Users), files named schema.name.sql. MSSQLDump-compatible: the folders, file names and file text MSSQLDump 2.0.3 writes with its default -Security Roles (sp, schema.name.StoredProcedure.sql, UTF-8 without a BOM, foreign keys, triggers, extended properties and permissions in companion files such as .keys.sql, and roles), so an export from either tool compares file-for-file against the other. MSSQLDump's Install.sql is not written."/>
 
                         <CheckBox x:Name="ChkSchemaExportPermissions" Content="Include permissions" Margin="0,8,0,0"
                                   Style="{StaticResource DarkCheck}"/>
