@@ -78,6 +78,13 @@ public sealed class SQLExtendedSettings
     public bool RecaseKeywordsWhileTyping { get; set; } = true;
 
     /// <summary>
+    /// Typing a semicolon that ends a statement formats that statement with the active formatter profile (issue #27).
+    /// Off by default: code that reformats itself while you type is a surprise until you ask for it. Only the statement
+    /// the semicolon ends, never the block around it, and nothing at all when the batch does not parse.
+    /// </summary>
+    public bool FormatOnSemicolon { get; set; }
+
+    /// <summary>
     /// Typing a single quote in code inserts the closing one too, with the caret between them. Not inside a
     /// string, comment or bracketed name, and not straight after a word (O'Brien) except the N of N'…'.
     /// </summary>
@@ -88,6 +95,20 @@ public sealed class SQLExtendedSettings
     /// prefixed with its table's alias, giving a table without one an alias (GitHub issue #4).
     /// </summary>
     public bool TabExpandsSelectStar { get; set; } = true;
+
+    /// <summary>
+    /// Shift+Tab straight after a SELECT-list <c>*</c> or <c>alias.*</c> opens the column picker: tick the columns
+    /// wanted and Enter puts just those in place of the star, prefixed and aliased as Tab does (GitHub issue #24).
+    /// Also after the <c>(</c> or a comma of an INSERT column list, and after the BY or a comma of GROUP BY, ORDER BY
+    /// and PARTITION BY. The name predates those; it is kept so a saved choice still applies.
+    /// </summary>
+    public bool ShiftTabPicksStarColumns { get; set; } = true;
+
+    /// <summary>
+    /// The column picker inserts its columns in the tables' own order (FROM order, then declared order) rather than
+    /// the order they were ticked in. Toggled from the picker itself, which saves it.
+    /// </summary>
+    public bool ColumnPickerTableOrder { get; set; }
 
     // --- Editor: rainbow parentheses ---
 
@@ -250,6 +271,19 @@ public sealed class SQLExtendedSettings
     /// </summary>
     [JsonConverter(typeof(StringEnumConverter))]
     public Export.ExportLayout SchemaExportLayout { get; set; } = Export.ExportLayout.SQLExtended;
+
+    // What the SQLExtended layout adds to each file (issue #21). The MSSQLDump layout ignores all three. SchemaExporter has
+    // its own copies in its config; Schema Compare's live sources read these, so a side scripted from the server matches an
+    // export taken from this window.
+
+    /// <summary>GRANT / DENY statements in each object's file, and database-wide ones in the user's or role's.</summary>
+    public bool SchemaExportPermissions { get; set; } = true;
+
+    /// <summary>Views, procedures, functions and triggers scripted as CREATE OR ALTER rather than CREATE.</summary>
+    public bool SchemaExportCreateOrAlter { get; set; } = true;
+
+    /// <summary>The Security\Users, Security\Roles and Assemblies folders, with each principal's role memberships.</summary>
+    public bool SchemaExportUsersRolesAssemblies { get; set; } = true;
 
     // --- History ---
 

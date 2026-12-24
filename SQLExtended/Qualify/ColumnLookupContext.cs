@@ -56,14 +56,19 @@ internal sealed class ColumnLookupContext
     }
 
     /// <summary>The columns of a table in declared order, or null when they are not known.</summary>
-    public IReadOnlyCollection<string> Lookup(QualifierTableName table, IReadOnlyList<LocalTableScanner.LocalTable> localTables)
+    public IReadOnlyCollection<string> Lookup(QualifierTableName table, IReadOnlyList<LocalTableScanner.LocalTable> localTables) =>
+        Names(Columns(table, localTables));
+
+    /// <summary>The columns of a table with what the cache knows of each (identity, computed, type), in declared order;
+    /// null when they are not known. The INSERT column picker needs more than the names.</summary>
+    public IReadOnlyList<CachedColumn> Columns(QualifierTableName table, IReadOnlyList<LocalTableScanner.LocalTable> localTables)
     {
         // A linked server's columns are fetched one table at a time on demand; not worth a round trip from a command.
         if (table.Server != null)
             return null;
 
         if (LocalTableScanner.IsLocalName(table.Name))
-            return Names(LocalTableScanner.Find(localTables, table.Name)?.Columns);
+            return Ordered(LocalTableScanner.Find(localTables, table.Name)?.Columns);
 
         string database = table.Database ?? _database;
         string schema = table.Schema ?? "dbo";
@@ -78,14 +83,16 @@ internal sealed class ColumnLookupContext
         var columns = _cache.GetColumns(_connKey, database, schema, table.Name);
         if (columns.Count == 0 && SystemCatalogCache.IsSystemSchema(schema))
             columns = SystemCatalogCache.Instance.GetColumns(_connKey, schema, table.Name);
-        return Names(columns);
+        return Ordered(columns);
     }
 
     // Ordered for an expanded *, which lists the columns as SQL Server would. OrderBy is stable, so a source whose
     // ordinals are all unset keeps the order it came in.
-    private static IReadOnlyCollection<string> Names(IEnumerable<CachedColumn> columns)
+    private static IReadOnlyList<CachedColumn> Ordered(IEnumerable<CachedColumn> columns)
     {
-        var names = columns?.OrderBy(c => c.Ordinal).Select(c => c.ColumnName).ToList();
-        return names is { Count: > 0 } ? names : null;
+        var ordered = columns?.OrderBy(c => c.Ordinal).ToList();
+        return ordered is { Count: > 0 } ? ordered : null;
     }
+
+    private static IReadOnlyCollection<string> Names(IReadOnlyList<CachedColumn> columns) => columns?.Select(c => c.ColumnName).ToList();
 }

@@ -51,7 +51,16 @@ public static class DatabaseSide
         string folder = Path.Combine(sideFolder, ExportFileNaming.SanitizeFileName(server), ExportFileNaming.SanitizeFileName(database));
 
         progress?.Invoke($"Scripting {database} on {server}…");
-        var result = SchemaExportService.ExportToFolder(connectionString, new[] { database }, folder, folderPerDatabase: false, m => progress?.Invoke($"{server}/{database}: {m}"), ct);
+        // The window's export settings, so a side scripted from the server compares cleanly against an export taken by hand.
+        var settings = SQLExtended.Settings.SQLExtendedSettings.Current;
+        var exportOptions = new SchemaExportOptions
+        {
+            Permissions = settings.SchemaExportPermissions,
+            CreateOrAlter = settings.SchemaExportCreateOrAlter,
+            UsersRolesAssemblies = settings.SchemaExportUsersRolesAssemblies,
+        };
+        var result = SchemaExportService.ExportToFolder(connectionString, new[] { database }, folder, folderPerDatabase: false, m => progress?.Invoke($"{server}/{database}: {m}"), ct,
+            exportOptions: exportOptions);
         if (result.FailedDatabases.Count > 0) throw new InvalidOperationException(result.Warnings.FirstOrDefault() ?? $"{database} on {server} couldn't be scripted.");
 
         var set = ObjectExtractor.Load(folder, progress, ct);

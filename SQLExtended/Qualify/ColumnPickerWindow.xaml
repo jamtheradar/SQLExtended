@@ -1,0 +1,160 @@
+<Window x:Class="SQLExtended.Qualify.ColumnPickerWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:sqlxtheme="clr-namespace:SQLExtended.Theme"
+        Title="Pick Columns"
+        Width="380"
+        SizeToContent="Height"
+        WindowStyle="None"
+        ResizeMode="NoResize"
+        ShowInTaskbar="False"
+        WindowStartupLocation="Manual"
+        Background="{DynamicResource SqlxSurfaceRaised}"
+        BorderBrush="{DynamicResource SqlxBorderStrong}"
+        BorderThickness="1"
+        Deactivated="Window_Deactivated">
+
+    <Window.Resources>
+        <Style x:Key="QueryBoxStyle" TargetType="TextBox">
+            <Setter Property="Background" Value="{DynamicResource SqlxSurfaceAlt}"/>
+            <Setter Property="Foreground" Value="{DynamicResource SqlxText}"/>
+            <Setter Property="CaretBrush" Value="{DynamicResource SqlxText}"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource SqlxAccent}"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="Padding" Value="6,4"/>
+            <Setter Property="FontSize" Value="13"/>
+            <Setter Property="VerticalContentAlignment" Value="Center"/>
+        </Style>
+
+        <!-- Item chrome drawn here rather than left to the system theme, whose selection colours ignore SSMS's. -->
+        <Style x:Key="ColumnItemStyle" TargetType="ListBoxItem">
+            <Setter Property="Foreground" Value="{DynamicResource SqlxText}"/>
+            <Setter Property="Padding" Value="6,2"/>
+            <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ListBoxItem">
+                        <Border x:Name="Bd" Background="Transparent" Padding="{TemplateBinding Padding}">
+                            <ContentPresenter/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource SqlxRowHover}"/>
+                            </Trigger>
+                            <Trigger Property="IsSelected" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource SqlxSelection}"/>
+                                <Setter Property="Foreground" Value="{DynamicResource SqlxSelectionText}"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="PickCheck" TargetType="CheckBox">
+            <Setter Property="Foreground" Value="{DynamicResource SqlxTextChrome}"/>
+            <Setter Property="FontSize" Value="11"/>
+            <Setter Property="VerticalContentAlignment" Value="Center"/>
+            <!-- The keyboard stays in the filter box; a click still ticks. -->
+            <Setter Property="Focusable" Value="False"/>
+        </Style>
+
+        <Style x:Key="SmallButton" TargetType="Button">
+            <Setter Property="Foreground" Value="{DynamicResource SqlxText}"/>
+            <Setter Property="Background" Value="{DynamicResource SqlxControl}"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource SqlxBorder}"/>
+            <Setter Property="FontSize" Value="11"/>
+            <Setter Property="Padding" Value="8,2"/>
+            <Setter Property="Margin" Value="0,0,6,0"/>
+            <Setter Property="Focusable" Value="False"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Bd" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="1" Padding="{TemplateBinding Padding}">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource SqlxControlHover}"/>
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource SqlxControlPressed}"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+    </Window.Resources>
+
+    <Grid Margin="8">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+
+        <DockPanel Grid.Row="0" Margin="2,0,2,6">
+            <TextBlock DockPanel.Dock="Right" Text="Space tick · Enter insert · Esc close" Foreground="{DynamicResource SqlxTextMuted}" FontSize="11" VerticalAlignment="Center"/>
+            <TextBlock Text="Pick columns" Foreground="{DynamicResource SqlxHeading}" FontSize="12" FontWeight="SemiBold" VerticalAlignment="Center"/>
+        </DockPanel>
+
+        <TextBox x:Name="QueryBox" Grid.Row="1" Style="{StaticResource QueryBoxStyle}"
+                 ToolTip="Filter by name; alias.name narrows to one table"
+                 TextChanged="QueryBox_TextChanged" PreviewKeyDown="QueryBox_PreviewKeyDown"/>
+
+        <ListBox x:Name="ColumnList" Grid.Row="2" Margin="0,6,0,0" MaxHeight="360"
+                 Background="Transparent" BorderThickness="0"
+                 ItemContainerStyle="{StaticResource ColumnItemStyle}"
+                 ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                 VirtualizingPanel.IsVirtualizing="True"
+                 VirtualizingPanel.IsVirtualizingWhenGrouping="True"
+                 MouseDoubleClick="ColumnList_MouseDoubleClick"
+                 PreviewKeyDown="QueryBox_PreviewKeyDown">
+            <ListBox.GroupStyle>
+                <GroupStyle>
+                    <GroupStyle.HeaderTemplate>
+                        <DataTemplate>
+                            <TextBlock Text="{Binding Name}" Foreground="{DynamicResource SqlxHeading}" FontSize="11" FontWeight="SemiBold"
+                                       Margin="4,6,0,2"/>
+                        </DataTemplate>
+                    </GroupStyle.HeaderTemplate>
+                </GroupStyle>
+            </ListBox.GroupStyle>
+            <ListBox.ItemTemplate>
+                <DataTemplate>
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <CheckBox Grid.Column="0" IsChecked="{Binding IsChecked, Mode=TwoWay}" Style="{StaticResource PickCheck}"
+                                  VerticalAlignment="Center" Margin="0,0,6,0"/>
+                        <TextBlock Grid.Column="1" Text="{Binding Name}" FontSize="12" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"
+                                   ToolTip="{Binding Column.Text}"/>
+                        <TextBlock x:Name="Order" Grid.Column="2" Text="{Binding TickOrder}" Foreground="{DynamicResource SqlxSynNumber}" FontSize="11"
+                                   Margin="8,0,2,0" VerticalAlignment="Center" ToolTip="Where it goes in the list"/>
+                    </Grid>
+                    <DataTemplate.Triggers>
+                        <DataTrigger Binding="{Binding TickOrder}" Value="0">
+                            <Setter TargetName="Order" Property="Visibility" Value="Collapsed"/>
+                        </DataTrigger>
+                    </DataTemplate.Triggers>
+                </DataTemplate>
+            </ListBox.ItemTemplate>
+        </ListBox>
+
+        <DockPanel Grid.Row="3" Margin="0,8,0,0" LastChildFill="False">
+            <Button Content="All" Style="{StaticResource SmallButton}" Click="SelectAll_Click" ToolTip="Tick every column shown (Ctrl+A)"/>
+            <Button Content="None" Style="{StaticResource SmallButton}" Click="DeselectAll_Click" ToolTip="Untick every column shown (Ctrl+D)"/>
+            <CheckBox x:Name="TableOrderCheck" DockPanel.Dock="Right" Content="Table order" Style="{StaticResource PickCheck}"
+                      Checked="TableOrderCheck_Changed" Unchecked="TableOrderCheck_Changed"
+                      ToolTip="Insert in the tables' own column order instead of the order ticked"/>
+        </DockPanel>
+
+        <TextBlock x:Name="StatusText" sqlxtheme:StatusFooter.Track="True" Grid.Row="4" Margin="2,6,2,0" Foreground="{DynamicResource SqlxTextMuted}" FontSize="11"/>
+    </Grid>
+</Window>

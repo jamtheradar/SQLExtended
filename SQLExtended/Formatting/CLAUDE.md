@@ -225,3 +225,29 @@ code-behind there would break the test build.
   slot being the preset's position in the list — Move up is how a preset changes slot. They are deliberately not in
   `MainMenuService.Items`: they exist to be bound to a key, and the dialog's footer says where. `CommandShortcuts` adds
   them after Format With… on the Settings dialog's Keyboard Shortcuts tab, each with the name of the preset in its slot.
+
+## Format on semicolon
+
+`SemicolonFormatter` (pure; `SemicolonFormatterTests`) and `Editor/SemicolonFormatController.cs` (issue #27,
+`SQLExtendedSettings.FormatOnSemicolon`, **off by default** — code that reformats itself while you type is a surprise
+until you ask for it). The controller is in `Editor/` because the test project links `Formatting\*.cs`
+non-recursively, the reason `Ui/` exists.
+
+- **It runs without being asked, so every doubt resolves to doing nothing.** A `;` inside a string, comment or
+  `[name]` (checked on ScriptDom's tokens, so it holds across lines), a batch that does not parse (an unclosed `BEGIN`
+  or `CASE`, a half-written statement), a statement the formatter refuses: the text stays as typed. The reporter
+  asked for exactly this — no format while there is a syntax error.
+- **Only the innermost statement the `;` ends, and never one with statements inside it.** The reporter's answer on
+  #27: inside `BEGIN … END`, format that statement and nothing else. So `END;` and `CREATE VIEW … ;` (whose `;` the
+  outer statement owns) format nothing — they would move everything above the caret.
+- **Only the caret's batch has to parse** (`CurrentStatementFinder.BatchAt`, a `GO` *token* ends one). When the batch
+  as a whole does not, the text up to and including the `;` is tried, so a `;` typed above unfinished work still
+  formats. An unclosed block above fails both, which is the intent.
+- **The typed `;` survives `TrailingSemicolon = Never`** (the options are cloned with Never → Unchanged), or the
+  feature would delete the keystroke that triggered it.
+- **The edit lands after the keystroke**, for the reasons `KeywordCaseController` documents in `IntelliSense/CLAUDE.md`:
+  the parse and format run on a background thread against the snapshot the `;` was typed into, and the result is
+  applied on the UI thread only if the statement's text, tracked forward, is still exactly what was formatted. It is
+  its own undo transaction, so Ctrl+Z takes back the formatting and leaves the `;`.
+- **Not yet run inside SSMS.** The tests cover the span and the text; the undo step and the caret landing after the
+  `;` have only been reasoned about.

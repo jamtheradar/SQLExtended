@@ -143,7 +143,6 @@
   "L_Export_to_Folder_79f752af": "Export to Folder",
   "L_Folder_layout_d5906f43": "Folder layout:",
   "L_MSSQLDump_compatible_37b9b946": "MSSQLDump-compatible",
-  "L_How_the_Schema_Cache_window_s_Export_writes_6faae61c": "How the Schema Cache window's Export writes its files. SQLExtended: a folder per type (Stored Procedures), files named schema.name.sql. MSSQLDump-compatible: the folders, file names and file text MSSQLDump writes (sp, schema.name.StoredProcedure.sql, UTF-8 without a BOM), so an export from either tool compares file-for-file against the other. MSSQLDump's Install.sql is not written.",
   "L_Object_Explorer_e91a7cfc": "Object Explorer",
   "L_Group_servers_into_folders_by_Registered_S_072f2638": "Group servers into folders by Registered Servers group",
   "L_Mirrors_your_Registered_Servers_group_hier_ea12e03f": "Mirrors your Registered Servers group hierarchy as folders at the top of Object Explorer. Servers not in any group stay at the root. Takes effect within a few seconds; disabling stops re-grouping but leaves existing folders until the next SSMS restart.",
@@ -424,5 +423,16 @@
   "CacheStatus_Toolbar_Ready": "Schema: {0} ({1:N0})",
   "CacheStatus_Toolbar_Error": "Schema: Error",
   "MsgTitle_SettingsError": "SQLExtended Settings - Error",
-  "MsgTitle_SnippetsError": "SQLExtended Snippets - Error"
+  "MsgTitle_SnippetsError": "SQLExtended Snippets - Error",
+  "L_Shift_Tab_opens_the_column_picker_after__0bc45c08": "Shift+Tab opens the column picker (after SELECT *, and in INSERT column lists, GROUP BY and ORDER BY)",
+  "L_After_a_or_alias_in_a_SELECT_list_it_lis_60e7d1cc": "After a * or alias.* in a SELECT list, it lists the columns the * covers; after the BY or a comma of GROUP BY, ORDER BY or PARTITION BY, the columns of the query's tables; after the ( or a comma of an INSERT column list, the target table's columns that an INSERT can set. Grouped by table, with a checkbox each and a filter box. Space ticks, Ctrl+A ticks every column shown, Ctrl+D clears them, Enter inserts the ticked columns in the order they were ticked (or the tables' own order, ticked in the picker), and Esc closes it. Elsewhere Shift+Tab unindents as usual.",
+  "L_How_the_Schema_Cache_window_s_Export_wri_0e473a60": "How the Schema Cache window's Export writes its files. SQLExtended: a folder per type (Stored Procedures, Security\\Users), files named schema.name.sql. MSSQLDump-compatible: the folders, file names and file text MSSQLDump 2.0.3 writes with its default -Security Roles (sp, schema.name.StoredProcedure.sql, UTF-8 without a BOM, foreign keys, triggers, extended properties and permissions in companion files such as .keys.sql, and roles), so an export from either tool compares file-for-file against the other. MSSQLDump's Install.sql is not written.",
+  "L_Include_permissions_df924165": "Include permissions",
+  "L_GRANT_and_DENY_statements_in_the_file_of_70519a1b": "GRANT and DENY statements in the file of the object they are on. Database-wide permissions go in the file of the user or role they are granted to.",
+  "L_Script_views_procedures_functions_and_tr_014fabc2": "Script views, procedures, functions and triggers as CREATE OR ALTER",
+  "L_Export_users_roles_and_assemblies_2d64dbf0": "Export users, roles and assemblies",
+  "L_Adds_the_Security_Users_Security_Roles_a_c0877237": "Adds the Security\\Users, Security\\Roles and Assemblies folders, with each user's and role's role memberships. A user names its login, which usually differs between servers, so expect those files to differ in a compare. These three apply to the SQLExtended layout only, and Schema Compare uses them when it scripts a live database.",
+  "L_While_typing_4693f4c9": "While typing",
+  "L_Format_a_statement_when_you_type_its_sem_18533ea6": "Format a statement when you type its semicolon",
+  "L_Formats_only_the_statement_the_ends_with_184f2e42": "Formats only the statement the ; ends, with the active profile. Inside a BEGIN … END block or a procedure, the rest of the block is left as it is. Does nothing for a ; in a string or comment, or when the statement doesn't parse yet. Ctrl+Z undoes just the formatting."
 }

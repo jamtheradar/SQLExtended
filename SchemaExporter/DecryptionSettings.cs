@@ -11,4 +11,10 @@ internal sealed class SQLExtendedSettings
     public static SQLExtendedSettings Current { get; } = new();
 
     public bool DecryptEncryptedModules { get; set; }
+
+    // What Schema Compare's live sources pass to the export (DatabaseSide, linked into the standalone shell). Always the
+    // defaults here: SchemaExporter passes its config's options to the export directly and never reads these.
+    public bool SchemaExportPermissions => true;
+    public bool SchemaExportCreateOrAlter => true;
+    public bool SchemaExportUsersRolesAssemblies => true;
 }

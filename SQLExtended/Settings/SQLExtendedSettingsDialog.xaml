@@ -267,6 +267,11 @@
                         <TextBlock Style="{StaticResource DimLabel}"
                                    Text="{loc:Loc L_With_the_cursor_straight_after_a_or_alias_bf067937}"/>
 
+                        <CheckBox x:Name="ChkShiftTabPicksStar" Content="{loc:Loc L_Shift_Tab_opens_the_column_picker_after__0bc45c08}"
+                                  Style="{StaticResource DarkCheck}" Margin="0,8,0,4"/>
+                        <TextBlock Style="{StaticResource DimLabel}"
+                                   Text="{loc:Loc L_After_a_or_alias_in_a_SELECT_list_it_lis_60e7d1cc}"/>
+
                         <TextBlock Style="{StaticResource SectionHeader}" Text="{loc:Loc L_Matching_5150558e}"/>
 
                         <CheckBox x:Name="ChkCamelCase" Content="{loc:Loc L_CamelCase_matching_e_g_OD_matches_OrderDet_50044f8a}"
@@ -367,6 +372,13 @@
                                 Click="OpenFormatterOptions_Click"
                                 HorizontalAlignment="Left"
                                 Margin="0,12,0,0"/>
+
+                        <TextBlock Style="{StaticResource SectionHeader}" Text="{loc:Loc L_While_typing_4693f4c9}" Margin="0,16,0,6"/>
+
+                        <CheckBox x:Name="ChkFormatOnSemicolon" Content="{loc:Loc L_Format_a_statement_when_you_type_its_sem_18533ea6}"
+                                  Style="{StaticResource DarkCheck}" Margin="0,0,0,4"/>
+                        <TextBlock Style="{StaticResource DimLabel}"
+                                   Text="{loc:Loc L_Formats_only_the_statement_the_ends_with_184f2e42}"/>
                     </StackPanel>
 
                     <StackPanel Grid.Row="1" VerticalAlignment="Bottom">
@@ -421,7 +433,18 @@
                             </ComboBox>
                         </StackPanel>
                         <TextBlock Style="{StaticResource DimLabel}"
-                                   Text="{loc:Loc L_How_the_Schema_Cache_window_s_Export_writes_6faae61c}"/>
+                                   Text="{loc:Loc L_How_the_Schema_Cache_window_s_Export_wri_0e473a60}"/>
+
+                        <CheckBox x:Name="ChkSchemaExportPermissions" Content="{loc:Loc L_Include_permissions_df924165}" Margin="0,8,0,0"
+                                  Style="{StaticResource DarkCheck}"/>
+                        <TextBlock Style="{StaticResource DimLabel}"
+                                   Text="{loc:Loc L_GRANT_and_DENY_statements_in_the_file_of_70519a1b}"/>
+                        <CheckBox x:Name="ChkSchemaExportCreateOrAlter" Content="{loc:Loc L_Script_views_procedures_functions_and_tr_014fabc2}"
+                                  Style="{StaticResource DarkCheck}"/>
+                        <CheckBox x:Name="ChkSchemaExportUsersRolesAssemblies" Content="{loc:Loc L_Export_users_roles_and_assemblies_2d64dbf0}"
+                                  Style="{StaticResource DarkCheck}"/>
+                        <TextBlock Style="{StaticResource DimLabel}"
+                                   Text="{loc:Loc L_Adds_the_Security_Users_Security_Roles_a_c0877237}"/>
 
                         <TextBlock Style="{StaticResource SectionHeader}" Text="{loc:Loc L_Object_Explorer_e91a7cfc}"/>
 

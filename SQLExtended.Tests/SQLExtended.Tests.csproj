@@ -58,6 +58,8 @@
   <!-- Qualify Columns (issue #3): the rewriter itself, free of the editor so it is testable here -->
   <ItemGroup>
     <Compile Include="..\SQLExtended\Qualify\ColumnQualifier.cs" Link="Qualify\ColumnQualifier.cs" />
+    <Compile Include="..\SQLExtended\Qualify\ColumnPickerModel.cs" Link="Qualify\ColumnPickerModel.cs" />
+    <Compile Include="..\SQLExtended\Qualify\ColumnListSlot.cs" Link="Qualify\ColumnListSlot.cs" />
   </ItemGroup>
 
   <!-- Include IntelliSense source files for alias/context/signature tests -->
@@ -272,6 +274,7 @@
   <ItemGroup>
     <Compile Include="..\SQLExtended\Export\ExportFileNaming.cs" Link="Export\ExportFileNaming.cs" />
     <Compile Include="..\SQLExtended\Export\MssqlDumpLayout.cs" Link="Export\MssqlDumpLayout.cs" />
+    <Compile Include="..\SQLExtended\Export\ExportStatements.cs" Link="Export\ExportStatements.cs" />
   </ItemGroup>
 
   <!--

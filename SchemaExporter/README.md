@@ -14,10 +14,10 @@ against an export taken by hand in SSMS:
   .gitattributes                 *.sql -text   (keeps CRLF + BOM as written)
   PROD-SQL01/
     Sales/
-      Tables/dbo.Customer.sql
-      Views/...
-      Stored Procedures/...
-      Functions/  Table Types/  User-Defined Types/  Sequences/  Synonyms/  Schemas/  Database Triggers/
+      Tables/dbo.Customer.sql    the table with its keys, constraints, indexes, triggers and permissions
+      Views/  Synonyms/  Stored Procedures/  Functions/  Assemblies/  Sequences/  Database Triggers/
+      Types/User-defined Data Types/   table types and alias types
+      Security/Users/  Security/Roles/  Security/Schemas/
   PROD-SQL02_SALES/
     ...
   PROD-SSRS01_SSRS/              one per entry in reportServers
@@ -45,7 +45,8 @@ against an export taken by hand in SSMS:
      it as a header, so it never appears in `.git/config` or on a command line.
    - Or leave `tokenEnvironmentVariable` null and sign in once with Git Credential Manager as the service account.
 5. **SQL permissions:** the login needs `VIEW DEFINITION` (or `VIEW ANY DEFINITION` at server level) in every
-   database. Turning on `decryptEncryptedModules` needs sysadmin and the DAC. Read `SQLExtended/Decryption/CLAUDE.md`
+   database. Without it, permissions, users and roles the login can't see are silently left out, as SQL Server
+   hides them rather than failing. Turning on `decryptEncryptedModules` needs sysadmin and the DAC. Read `SQLExtended/Decryption/CLAUDE.md`
    before you turn it on.
 6. **Try it** without git first: `SchemaExporter.exe --no-git -v`. Then run it with commits but no push:
    `SchemaExporter.exe --no-push`.
@@ -112,10 +113,30 @@ Each run writes a log to `%ProgramData%\SQLExtended\SchemaExporter\logs` and kee
   because it can't tell a dropped database from a typo.
 - Leave out system databases, snapshots and the distribution database. Use `excludeDatabases` for others such as `SSISDB`.
 
+## What each file holds
+
+Three settings, all on by default, add to what SMO scripts. They match the Schema Cache window's settings of the
+same names, so the history still compares against an export taken by hand with the same choices.
+
+| Setting | Default | |
+|---|---|---|
+| `exportPermissions` | `true` | `GRANT` / `DENY` statements in the file of the object they are on. Database-wide ones (`GRANT CREATE TABLE TO …`) go in the file of the user or role they are granted to. |
+| `exportCreateOrAlter` | `true` | Views, procedures, functions and triggers as `CREATE OR ALTER` rather than `CREATE`. |
+| `exportUsersRolesAssemblies` | `true` | The `Security/Users`, `Security/Roles` and `Assemblies` folders. Each user's and role's file ends with its role memberships (`ALTER ROLE … ADD MEMBER`). A user names its login, which usually differs between servers. |
+
+Changing any of them exports every database again on the next run.
+
+**Upgrading from a version before these folders existed:** the first run moves table types, alias types and
+schemas into their new folders and adds permissions to most files, so it changes most of the repository. Let it
+run on its own and commit it before looking at diffs. The old `Table Types`, `User-Defined Types` and `Schemas`
+folders are removed only once their objects are written to the new folders; a night that can't read the new
+folder keeps the old one.
+
 ## Skipping unchanged databases
 
 Before exporting a database, the tool reads a **schema fingerprint**: one catalog query that summarises every
-object, column, index, constraint, trigger, schema, user-defined type and extended property. If it matches the
+object, column, index, constraint, trigger, schema, user-defined type, extended property, permission, user,
+role, role membership and assembly. If it matches the
 fingerprint from that database's last clean export, the database is skipped. This takes well under a second,
 where a full export of a big database takes minutes. The log shows `unchanged since … — skipped`.
 
@@ -130,7 +151,7 @@ where a full export of a big database takes minutes. The log shows `unchanged si
 It errs towards exporting. A database is always exported in full when:
 - it has no saved fingerprint, or its last export was not clean (a failed object, folder or decryption);
 - the fingerprint can't be read, or its folder is missing from the repository;
-- the exporter itself was rebuilt or updated, or the decryption setting changed;
+- the exporter itself was rebuilt or updated, or the decryption setting or one of the three export settings changed;
 - the full scan is due.
 
 **If you re-clone or reset the repository**, run once with `--full`. Changes that were exported but never

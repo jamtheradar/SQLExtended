@@ -316,7 +316,7 @@
                                 <ControlTemplate TargetType="ToggleButton">
                                     <Border x:Name="Hit" Background="Transparent" CornerRadius="0,4,4,0" Margin="1">
                                         <TextBlock x:Name="Chevron" Text="&#xE70D;" FontFamily="{StaticResource IconFont}" FontSize="10"
-                                                   Foreground="{DynamicResource SqlxTextSubtle}" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                                   Foreground="{DynamicResource SqlxTextSubtle}" HorizontalAlignment="Right" Margin="0,0,8,0" VerticalAlignment="Center" />
                                     </Border>
                                     <ControlTemplate.Triggers>
                                         <Trigger Property="IsMouseOver" Value="True">
@@ -335,6 +335,10 @@
                                 </ControlTemplate>
                             </TextBox.Template>
                         </TextBox>
+                        <!-- WPF fills the text box only when IsEditable; without this a plain combo shows a blank box. Hit-test invisible so clicks reach the toggle. -->
+                        <ContentPresenter x:Name="ContentSite" Visibility="Collapsed" IsHitTestVisible="False" Margin="13,5,28,5" VerticalAlignment="Center"
+                                          Content="{TemplateBinding SelectionBoxItem}" ContentTemplate="{TemplateBinding SelectionBoxItemTemplate}"
+                                          ContentStringFormat="{TemplateBinding SelectionBoxItemStringFormat}" />
                         <Popup x:Name="PART_Popup" Placement="Bottom" IsOpen="{TemplateBinding IsDropDownOpen}" AllowsTransparency="True" Focusable="False" PopupAnimation="Fade">
                             <Border Background="{DynamicResource SqlxSurfaceRaised}" BorderBrush="{DynamicResource SqlxBorder}" BorderThickness="1" CornerRadius="{StaticResource Radius}"
                                     Margin="0,4,0,0" Padding="0,3" MinWidth="{TemplateBinding ActualWidth}" MaxHeight="{TemplateBinding MaxDropDownHeight}">
@@ -345,6 +349,12 @@
                         </Popup>
                     </Grid>
                     <ControlTemplate.Triggers>
+                        <Trigger Property="IsEditable" Value="False">
+                            <Setter TargetName="PART_EditableTextBox" Property="Visibility" Value="Collapsed" />
+                            <Setter TargetName="ContentSite" Property="Visibility" Value="Visible" />
+                            <Setter TargetName="Toggle" Property="HorizontalAlignment" Value="Stretch" />
+                            <Setter TargetName="Toggle" Property="Width" Value="Auto" />
+                        </Trigger>
                         <Trigger Property="IsMouseOver" Value="True">
                             <Setter TargetName="Frame" Property="BorderBrush" Value="{DynamicResource SqlxBorderStrong}" />
                         </Trigger>

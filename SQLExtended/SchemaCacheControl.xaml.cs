@@ -619,6 +619,12 @@ public partial class SchemaCacheControl : UserControl
 
         var settings = SQLExtendedSettings.Load();
         var layout = settings.SchemaExportLayout;
+        var exportOptions = new Export.SchemaExportOptions
+        {
+            Permissions = settings.SchemaExportPermissions,
+            CreateOrAlter = settings.SchemaExportCreateOrAlter,
+            UsersRolesAssemblies = settings.SchemaExportUsersRolesAssemblies,
+        };
         string layoutNote = layout == Export.ExportLayout.MssqlDump ? " (MSSQLDump-compatible layout)" : "";
 
         string folder = PromptForFolder(
@@ -672,7 +678,7 @@ public partial class SchemaCacheControl : UserControl
                 result = SchemaExportService.ExportToFolder(
                     connStr, databases, folder, folderPerDatabase,
                     message => Dispatcher.BeginInvoke(new Action(() => { if (_exporting) StatusText.Text = message; })),
-                    ct, layout);
+                    ct, layout, exportOptions);
             }
             catch (Exception ex)
             {

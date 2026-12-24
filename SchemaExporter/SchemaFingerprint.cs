@@ -14,6 +14,7 @@ namespace SQLExtended.SchemaExporter;
 /// <c>modify_date</c> covers most of it. ALTER changes it, and Microsoft documents that a table's or view's also changes
 /// when an index on it is created or altered. Drops, creates and renames change the object rows themselves. The other
 /// sources fill the gaps <c>modify_date</c> leaves: extended properties, schemas and their owners, user-defined types,
+/// permissions, users and roles and their memberships, assemblies,
 /// enabled/disabled triggers, indexes and constraints, and compression. Each source is a row count plus
 /// <c>CHECKSUM_AGG(BINARY_CHECKSUM(...))</c> over its rows. BINARY_CHECKSUM is case-sensitive, so a rename that only
 /// changes case still shows. Anything this misses is caught by the periodic full scan (<c>fullScanEveryDays</c>).
@@ -74,21 +75,39 @@ UNION ALL
 SELECT 'extended_properties', COUNT_BIG(*), CHECKSUM_AGG(BINARY_CHECKSUM(ep.class, ep.major_id, ep.minor_id, ep.name, ep.value)), NULL
 FROM sys.extended_properties AS ep
 UNION ALL
+-- Permissions, users and roles, memberships and assemblies, which the export writes when its options say so (issue #21).
+-- Read whether or not they are on: the options are part of the fingerprint anyway, and this keeps one query.
+SELECT 'permissions', COUNT_BIG(*), CHECKSUM_AGG(BINARY_CHECKSUM(p.class, p.major_id, p.minor_id, p.grantee_principal_id, p.type, p.state)), NULL
+FROM sys.database_permissions AS p
+UNION ALL
+SELECT 'principals', COUNT_BIG(*),
+       CHECKSUM_AGG(BINARY_CHECKSUM(dp.principal_id, dp.name, dp.type, dp.default_schema_name, dp.owning_principal_id, dp.modify_date)), MAX(dp.modify_date)
+FROM sys.database_principals AS dp
+UNION ALL
+SELECT 'role_members', COUNT_BIG(*), CHECKSUM_AGG(BINARY_CHECKSUM(rm.role_principal_id, rm.member_principal_id)), NULL
+FROM sys.database_role_members AS rm
+UNION ALL
+SELECT 'assemblies', COUNT_BIG(*),
+       CHECKSUM_AGG(BINARY_CHECKSUM(a.assembly_id, a.name, a.principal_id, a.clr_name, a.permission_set, a.is_visible, a.modify_date)), MAX(a.modify_date)
+FROM sys.assemblies AS a WHERE a.is_user_defined = 1
+UNION ALL
 -- The export writes COLLATE only where a column differs from the database default, so the default is part of the output.
 SELECT 'collation:' + CONVERT(nvarchar(128), DATABASEPROPERTYEX(DB_NAME(), 'Collation')), NULL, NULL, NULL;";
 
     /// <summary>
     /// What the exporter itself contributes: its own build (a rebuilt exporter may script differently), SMO's version,
-    /// and whether encrypted modules are decrypted. A change to any of them makes every database export once.
+    /// whether encrypted modules are decrypted, and the export options. A change to any of them makes every database export once.
     /// </summary>
     private static readonly string ExporterIdentity =
         $"exporter:{typeof(SchemaExportService).Assembly.ManifestModule.ModuleVersionId}|smo:{typeof(Scripter).Assembly.GetName().Version}";
 
-    public static string Compute(string connectionString, string database, bool decrypting)
+    public static string Compute(string connectionString, string database, bool decrypting, SchemaExportOptions options)
     {
         var builder = new SqlConnectionStringBuilder(connectionString) { InitialCatalog = database };
 
-        var text = new StringBuilder(ExporterIdentity).Append("|decrypt:").Append(decrypting).Append('\n');
+        var text = new StringBuilder(ExporterIdentity).Append("|decrypt:").Append(decrypting)
+            .Append("|permissions:").Append(options.Permissions).Append("|createOrAlter:").Append(options.CreateOrAlter)
+            .Append("|usersRolesAssemblies:").Append(options.UsersRolesAssemblies).Append('\n');
 
         using (var connection = new SqlConnection(builder.ConnectionString))
         {

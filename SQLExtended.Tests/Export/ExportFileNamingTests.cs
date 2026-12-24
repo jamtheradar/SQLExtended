@@ -123,6 +123,33 @@ public class ExportFileNamingTests
         Assert.True(ExportFileNaming.IsTypeFolder("STORED PROCEDURES"));
     }
 
+    [Fact]
+    public void NestedTypeFoldersAreRecognisedByTheirWholePathOnly()
+    {
+        Assert.True(ExportFileNaming.IsTypeFolder(@"Security\Users"));
+        Assert.True(ExportFileNaming.IsTypeFolder("Security/Roles"));
+        Assert.True(ExportFileNaming.IsTypeFolder(@"types\user-defined data types\"));
+
+        // The parent alone isn't a type folder: cleaning it would take anything else kept beside the type folders.
+        Assert.False(ExportFileNaming.IsTypeFolder("Security"));
+        Assert.False(ExportFileNaming.IsTypeFolder("Types"));
+        Assert.False(ExportFileNaming.IsTypeFolder("Users"));
+    }
+
+    [Theory]
+    [InlineData("Table Types")]
+    [InlineData("User-Defined Types")]
+    [InlineData("Schemas")]
+    public void FoldersEarlierVersionsWroteAreStillCleanedButNeverWritten(string folder)
+    {
+        // A re-export into an old export's folder would otherwise leave every table type, alias type and schema behind in
+        // its old folder, and the compare would read the stale copy as a second object.
+        Assert.True(ExportFileNaming.IsTypeFolder(folder));
+        Assert.DoesNotContain(folder, ExportFileNaming.TypeFolders, StringComparer.OrdinalIgnoreCase);
+        Assert.Contains(ExportFileNaming.RenamedFolders[folder], ExportFileNaming.TypeFolders);
+        Assert.False(ExportFileNaming.IsTypeFolder(folder, ExportLayout.MssqlDump));
+    }
+
     [Theory]
     [InlineData("")]
     [InlineData(null)]

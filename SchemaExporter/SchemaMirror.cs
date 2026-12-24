@@ -46,8 +46,8 @@ internal sealed class MirrorResult
 /// one object SMO choked on would each erase history, and the next good night would add it all back as "new". Every
 /// rule here exists to stop a failure looking like a drop.
 ///
-/// Like the window's re-export cleanup, it only ever touches .sql files inside folders named in
-/// <see cref="ExportFileNaming.TypeFolders"/>, so a README or anything else in the repository is never at risk.
+/// Like the window's re-export cleanup, it only ever touches .sql files inside the export's own folders
+/// (<see cref="ExportFileNaming.OwnedFoldersFor"/>), so a README or anything else in the repository is never at risk.
 /// </summary>
 internal static class SchemaMirror
 {
@@ -64,6 +64,21 @@ internal static class SchemaMirror
                 if (scope.UnreadFolders.Contains(relFolder)) continue;
 
                 MirrorFolder(Path.Combine(stagingRoot, relFolder), Path.Combine(targetRoot, relFolder), relFolder, scope, result);
+                TryDeleteEmptyUpTo(Path.Combine(targetRoot, relFolder), Path.Combine(targetRoot, database));
+            }
+
+            // A folder an earlier version wrote (Table Types, Schemas) is never in the staging tree, so mirroring it deletes
+            // every script in it: its objects are in their new folder now. Only when that folder came out whole, though. If
+            // it was unread, or an object in it wasn't written, the old copy is the only one, and deleting it would commit
+            // the object as dropped; it waits for a night that writes the new folder cleanly.
+            foreach (var renamed in ExportFileNaming.RenamedFolders)
+            {
+                string relFolder = Path.Combine(database, renamed.Key);
+                string successor = Path.Combine(database, renamed.Value);
+                if (!Directory.Exists(Path.Combine(targetRoot, relFolder))) continue;
+                if (scope.UnreadFolders.Contains(successor) || scope.UnwrittenFiles.Any(f => IsInside(f, successor))) continue;
+
+                MirrorFolder(Path.Combine(stagingRoot, relFolder), Path.Combine(targetRoot, relFolder), relFolder, scope, result);
             }
 
             TryDeleteIfEmpty(Path.Combine(targetRoot, database));
@@ -74,7 +89,7 @@ internal static class SchemaMirror
             // A database can't be both; exported wins, since it is the one with evidence behind it.
             if (scope.ExportedDatabases.Contains(database)) continue;
 
-            foreach (string type in ExportFileNaming.TypeFolders)
+            foreach (string type in ExportFileNaming.OwnedFoldersFor(ExportLayout.SQLExtended))
             {
                 string dir = Path.Combine(targetRoot, database, type);
                 foreach (string file in ScriptFilesIn(dir))
@@ -82,12 +97,28 @@ internal static class SchemaMirror
                     File.Delete(file);
                     result.Deleted++;
                 }
-                TryDeleteIfEmpty(dir);
+                TryDeleteEmptyUpTo(dir, Path.Combine(targetRoot, database));
             }
             TryDeleteIfEmpty(Path.Combine(targetRoot, database));
         }
 
         return result;
+    }
+
+    private static bool IsInside(string path, string folder)
+        => path.StartsWith(folder.TrimEnd('\\') + "\\", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>Removes <paramref name="dir"/> and each parent that empties with it, up to but not including <paramref name="stopAt"/>.</summary>
+    private static void TryDeleteEmptyUpTo(string dir, string stopAt)
+    {
+        string stop = Path.GetFullPath(stopAt).TrimEnd(Path.DirectorySeparatorChar);
+        for (string current = Path.GetFullPath(dir).TrimEnd(Path.DirectorySeparatorChar);
+             current.StartsWith(stop + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
+             current = Path.GetDirectoryName(current))
+        {
+            TryDeleteIfEmpty(current);
+            if (Directory.Exists(current)) return;
+        }
     }
 
     private static void MirrorFolder(string source, string target, string relFolder, MirrorScope scope, MirrorResult result)
@@ -144,15 +175,16 @@ internal static class SchemaMirror
     }
 
     /// <summary>
-    /// The database folders already in the target: any subfolder holding at least one export type folder. Used to
-    /// find databases that have since been dropped from the server.
+    /// The database folders already in the target: any subfolder holding at least one export type folder, current or from an
+    /// earlier version. Used to find databases that have since been dropped from the server.
     /// </summary>
     public static List<string> ExistingDatabaseFolders(string targetRoot)
     {
         if (!Directory.Exists(targetRoot)) return new List<string>();
 
+        var owned = ExportFileNaming.OwnedFoldersFor(ExportLayout.SQLExtended);
         return Directory.GetDirectories(targetRoot)
-            .Where(dir => Directory.GetDirectories(dir).Any(sub => ExportFileNaming.IsTypeFolder(Path.GetFileName(sub))))
+            .Where(dir => owned.Any(type => Directory.Exists(Path.Combine(dir, type))))
             .Select(Path.GetFileName)
             .ToList();
     }

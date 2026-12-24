@@ -203,7 +203,7 @@ public static class SelectionFormatter
     // ---- Putting it back ----------------------------------------------------------------------------------------
 
     // The whitespace the line holding pos starts with.
-    private static string LineIndent(string document, int pos)
+    internal static string LineIndent(string document, int pos)
     {
         int lineStart = pos == 0 ? 0 : document.LastIndexOf('\n', pos - 1) + 1;
         int i = lineStart;
@@ -211,7 +211,7 @@ public static class SelectionFormatter
         return document.Substring(lineStart, i - lineStart);
     }
 
-    private static string NewLine(string document) => document.Contains("\r\n") || !document.Contains("\n") ? "\r\n" : "\n";
+    internal static string NewLine(string document) => document.Contains("\r\n") || !document.Contains("\n") ? "\r\n" : "\n";
 
     /// <summary>
     /// Puts <paramref name="indent"/> in front of every line after the first, other than blank lines and lines that start

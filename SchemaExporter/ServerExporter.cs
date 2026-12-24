@@ -76,7 +76,7 @@ internal static class ServerExporter
                 string fingerprint = null;
                 if (state != null)
                 {
-                    try { fingerprint = SchemaFingerprint.Compute(connectionString, db, decrypting); }
+                    try { fingerprint = SchemaFingerprint.Compute(connectionString, db, decrypting, config.ExportOptions); }
                     catch (Exception ex) when (ex is not OperationCanceledException)
                     {
                         log.Warn($"{label}: could not read the schema fingerprint, so it is exported in full — {ex.Message}");
@@ -98,7 +98,8 @@ internal static class ServerExporter
 
                 log.Info($"{label}: exporting…");
 
-                var result = SchemaExportService.ExportToFolder(connectionString, new[] { db }, staging, folderPerDatabase: true, progress: m => log.Progress($"{label}: {m}"), ct: ct);
+                var result = SchemaExportService.ExportToFolder(connectionString, new[] { db }, staging, folderPerDatabase: true, progress: m => log.Progress($"{label}: {m}"), ct: ct,
+                    exportOptions: config.ExportOptions);
 
                 // A part-finished database is no basis for deciding what was dropped. Throwing leaves its folder alone;
                 // databases already mirrored stay mirrored, and are committed with the rest of the server's changes.

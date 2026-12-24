@@ -98,8 +98,10 @@ public partial class SQLExtendedSettingsDialog : Window
             ChkCommitOnEnter.IsChecked = _settings.CommitOnEnter;
             ChkCommitOnSpace.IsChecked = _settings.CommitOnSpace;
             ChkRecaseKeywords.IsChecked = _settings.RecaseKeywordsWhileTyping;
+            ChkFormatOnSemicolon.IsChecked = _settings.FormatOnSemicolon;
             ChkAutoCloseQuotes.IsChecked = _settings.AutoCloseQuotes;
             ChkTabExpandsStar.IsChecked = _settings.TabExpandsSelectStar;
+            ChkShiftTabPicksStar.IsChecked = _settings.ShiftTabPicksStarColumns;
             ChkCamelCase.IsChecked = _settings.CamelCaseMatching;
 
             // Editor — rainbow parentheses. The combo starts at 2 colours, so index 0 is 2.
@@ -126,6 +128,9 @@ public partial class SQLExtendedSettingsDialog : Window
             ChkServerGrouping.IsChecked = _settings.ServerGroupingEnabled;
             ChkDecryptEncryptedModules.IsChecked = _settings.DecryptEncryptedModules;
             CboSchemaExportLayout.SelectedIndex = (int)_settings.SchemaExportLayout;
+            ChkSchemaExportPermissions.IsChecked = _settings.SchemaExportPermissions;
+            ChkSchemaExportCreateOrAlter.IsChecked = _settings.SchemaExportCreateOrAlter;
+            ChkSchemaExportUsersRolesAssemblies.IsChecked = _settings.SchemaExportUsersRolesAssemblies;
 
             // Search
             CboSearchScope.SelectedIndex = (int)_settings.DefaultSearchScope;
@@ -219,8 +224,10 @@ public partial class SQLExtendedSettingsDialog : Window
         _settings.CommitOnEnter = ChkCommitOnEnter.IsChecked == true;
         _settings.CommitOnSpace = ChkCommitOnSpace.IsChecked == true;
         _settings.RecaseKeywordsWhileTyping = ChkRecaseKeywords.IsChecked == true;
+        _settings.FormatOnSemicolon = ChkFormatOnSemicolon.IsChecked == true;
         _settings.AutoCloseQuotes = ChkAutoCloseQuotes.IsChecked == true;
         _settings.TabExpandsSelectStar = ChkTabExpandsStar.IsChecked == true;
+        _settings.ShiftTabPicksStarColumns = ChkShiftTabPicksStar.IsChecked == true;
         _settings.CamelCaseMatching = ChkCamelCase.IsChecked == true;
         _settings.ShowColumnTypeInfo = ChkShowColumnType.IsChecked == true;
         _settings.ShowRowCounts = ChkShowRowCounts.IsChecked == true;
@@ -243,6 +250,9 @@ public partial class SQLExtendedSettingsDialog : Window
         _settings.ServerGroupingEnabled = ChkServerGrouping.IsChecked == true;
         _settings.DecryptEncryptedModules = ChkDecryptEncryptedModules.IsChecked == true;
         _settings.SchemaExportLayout = (Export.ExportLayout)Math.Max(0, CboSchemaExportLayout.SelectedIndex);
+        _settings.SchemaExportPermissions = ChkSchemaExportPermissions.IsChecked == true;
+        _settings.SchemaExportCreateOrAlter = ChkSchemaExportCreateOrAlter.IsChecked == true;
+        _settings.SchemaExportUsersRolesAssemblies = ChkSchemaExportUsersRolesAssemblies.IsChecked == true;
 
         // Search
         _settings.DefaultSearchScope = (SearchScope)CboSearchScope.SelectedIndex;

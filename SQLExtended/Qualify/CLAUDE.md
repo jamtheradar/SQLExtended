@@ -81,3 +81,69 @@ edits are spliced at token offsets and the result re-parsed. Setting: `TabExpand
   line, lined up under the first (tabs in front of the `*` kept), with the formatter's comma position.
 - The Ctrl+Space item for `*` (`BuildStarExpansionCompletion`) is older and separate: it does not alias.
 - `StarExpansionTests` pins all of this, and checks the edits the editor applies give the same text as `Sql`.
+
+## Shift+Tab after `*`: the column picker (issue #24, step 1)
+
+Shift+Tab where Tab would expand opens `ColumnPickerWindow`, and only the columns ticked there replace the star.
+Setting: `ShiftTabPicksStarColumns` (on by default); `ColumnPickerTableOrder` is the picker's own "Table order" box,
+saved when it changes.
+
+- **It is Tab's expansion with a chooser, not a second implementation.** `ExpandStar(…, choose)` hands the callback
+  every column the star covers (`StarColumn`: table, alias, column, inserted text, FROM position) and inserts what
+  comes back, so aliasing, bracketing, qualifier rewrites, layout and the re-parse are the same code. The callback
+  runs inside the walk, after `BuildScope` has fixed the new aliases — which is why the picker can show `p` before
+  `p` exists in the text. **Every table the star covers is still aliased even if none of its columns is picked**:
+  harmless, and keeping it means the walker does not need to know the choice before it decides aliases.
+- **Only columns that were offered are inserted** (reference equality, duplicates dropped). Null or empty back is
+  `Cancelled`: nothing changes and the status bar stays quiet — Esc is not an error.
+- **The picker is never opened for a star that cannot be expanded.** An unknown source fails before the callback, so
+  the user is not asked to choose from a list that would then be refused. The batch-then-statement loop stops at the
+  first region that parses, and the walker reaches the callback at most once there, so the picker shows at most once.
+- **Shift+Tab is BACKTAB in the same `StarExpandCommandFilter`**, behind the same gate (the character before the caret
+  is a SELECT-list `*`, no completion list or snippet open). Anywhere else Shift+Tab is passed on and unindents as
+  usual. No VSCT command and no chord, so nothing to clash with.
+- **Order is tick order by default** — what the issue asked for. `ColumnPickerModel` renumbers ticks 1..n on every
+  change, so the badge on each row is its place in the insert; unticking and re-ticking moves a column to the end.
+  Select All ticks the shown rows top to bottom, after whatever was already ticked. **Enter with nothing ticked takes
+  the highlighted row**, as a completion list would.
+- **The filter only hides rows; ticks on hidden rows stay**, and None unticks only what is shown. `alias.text`
+  narrows to one table, since a join's tables often share a column name.
+- **The keyboard stays in the filter box**: Up/Down/PageUp/PageDown move, Space ticks, Ctrl+A / Ctrl+D tick and
+  untick what is shown. The checkboxes and buttons are not focusable, or a click would take the keyboard away from
+  the box. So Space cannot be typed into the filter — a column name is matched by any part of it, so that costs little.
+- **It is placed under the caret line on the caret's monitor** (`Screen.FromPoint`, not `SystemParameters.WorkArea`,
+  which is the primary monitor only), and flipped above the line once rendered if it would run off the bottom.
+- `ColumnPickerModel` is free of WPF and linked into the tests (`ColumnPickerModelTests`); the chooser path of
+  `ExpandStar` is in `StarExpansionTests` (`Picker_…`).
+- **Not done yet:** data types beside each column, and a menu entry. **Not yet watched in a running SSMS**: the
+  placement under the caret at non-100% DPI, and that the editor's own BACKTAB handling never sees the key first.
+
+## Shift+Tab in a column list (issue #24, step 2)
+
+The same picker after the `(` or a comma of an INSERT column list, and after the `BY` or a comma of GROUP BY,
+ORDER BY and PARTITION BY (and inside `ROLLUP(` / `CUBE(`). Same setting; Tab is untouched in those places.
+
+- **`ColumnListSlot` decides from ScriptDom's tokens, not a parse.** A list part-way through being written never
+  parses, and the tokens already know strings, comments and brackets. It walks back from the caret at paren depth 0
+  to the `BY` (preceded by GROUP, ORDER or the word PARTITION) or to the list's own `(` (preceded by a name and then
+  INTO/INSERT, or ROLLUP/CUBE), and gives up at any clause word (`ClauseWords`; END is left out, since CASE … END is
+  an ordinary GROUP BY item). **Declining is the safe direction**: outside a list the key goes on to the editor.
+- **Shift+Tab with only indentation in front of the caret is always passed on** — that is unindent, whatever the line
+  belongs to. So is a caret inside a string or comment, or glued to the start of the next word.
+- **GROUP BY / ORDER BY / PARTITION BY parse with a stand-in column at the caret** (`ColumnQualifier.Placeholder`),
+  and the stand-in is what the walker expands, covering every table of its query as a bare `*` would. So aliasing,
+  bracketing, qualifier rewrites, layout and the re-parse are all Tab's. The stand-in's offsets are mapped back to
+  the text without it; an edit overlapping it refuses the whole thing. `GROUP BY|` gets a leading space, or the
+  stand-in would run into BY and tokenise as one word.
+- **A UNION's ORDER BY is refused**: it names the union's output columns, not any branch's tables (the same reason
+  Qualify Columns leaves it alone). The finder tracks set ORDER BYs to tell.
+- **Columns already in the list are not offered.** A qualified one must name the table; a bare one counts only when
+  exactly one table of the query has that column — a bare name two tables share is ambiguous, and offering both is
+  the harmless direction. Everything already listed is a refusal with a reason, not an empty picker.
+- **An INSERT list is a single insertion with no parse**: the target's columns, bare (never prefixed — the INSERT
+  column list cannot take one), minus those already named on either side of the caret and those an INSERT cannot set
+  (`UpdateTemplateBuilder.IsSettable`: identity, computed, rowversion — each fails the whole statement). Identity is
+  left out even though `SET IDENTITY_INSERT` would allow it; that is the rare case and the INSERT template agrees.
+  `ColumnLookupContext.Columns` gives the flags `Lookup` drops.
+- `ColumnListPickTests` pins the slots (both directions, including the places that must stay unindent) and the
+  outputs, re-parsing each and checking the edits against `Sql`.

@@ -21,6 +21,24 @@ internal sealed class ExporterConfig
     /// <summary>Default for servers that don't say. Needs sysadmin and the DAC — see the Decryption notes before turning it on.</summary>
     public bool DecryptEncryptedModules { get; set; }
 
+    /// <summary>GRANT / DENY statements in each object's file, and database-wide ones in the user's or role's. The Schema Cache window's setting of the same name.</summary>
+    public bool ExportPermissions { get; set; } = true;
+
+    /// <summary>Views, procedures, functions and triggers scripted as CREATE OR ALTER rather than CREATE.</summary>
+    public bool ExportCreateOrAlter { get; set; } = true;
+
+    /// <summary>The Security\Users, Security\Roles and Assemblies folders, with each principal's role memberships.</summary>
+    public bool ExportUsersRolesAssemblies { get; set; } = true;
+
+    /// <summary>The three options above, as the export takes them.</summary>
+    [JsonIgnore]
+    public Export.SchemaExportOptions ExportOptions => new()
+    {
+        Permissions = ExportPermissions,
+        CreateOrAlter = ExportCreateOrAlter,
+        UsersRolesAssemblies = ExportUsersRolesAssemblies,
+    };
+
     /// <summary>
     /// Skip a database whose schema fingerprint matches its last clean export (see SchemaFingerprint). The fingerprint
     /// costs one catalog query, against a full SMO read of the database.

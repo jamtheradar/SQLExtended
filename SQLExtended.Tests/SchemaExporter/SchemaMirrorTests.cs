@@ -179,4 +179,103 @@ public sealed class SchemaMirrorTests : IDisposable
 
         Assert.Equal(new[] { "Ops", "Sales" }, folders);
     }
+
+    [Fact]
+    public void ADatabaseHoldingOnlyANestedOrAnOldTypeFolderIsStillADatabaseFolder()
+    {
+        // Otherwise a dropped database whose only objects were users, or one not exported since the folders were renamed,
+        // would never be recognised as dropped.
+        Put(Target, @"Sales\Security\Users\Ann.sql");
+        Put(Target, @"Ops\Table Types\dbo.TT.sql");
+        Put(Target, @"docs\Security\notes.md", "x");
+
+        var folders = SchemaMirror.ExistingDatabaseFolders(Target).OrderBy(f => f).ToList();
+
+        Assert.Equal(new[] { "Ops", "Sales" }, folders);
+    }
+
+    [Fact]
+    public void ANestedTypeFolderIsMirroredAndLeavesNoEmptyParent()
+    {
+        Put(Target, @"Sales\Security\Users\Gone.sql");
+        Put(Target, @"Sales\Security\Roles\Kept.sql", "same");
+        Put(Staging, @"Sales\Security\Roles\Kept.sql", "same");
+        Put(Staging, @"Sales\Security\Users\New.sql");
+
+        SchemaMirror.Apply(Staging, Target, Exported("Sales"));
+
+        Assert.False(InTarget(@"Sales\Security\Users\Gone.sql"));
+        Assert.True(InTarget(@"Sales\Security\Users\New.sql"));
+        Assert.True(InTarget(@"Sales\Security\Roles\Kept.sql"));
+
+        // The next night every user and role is gone: Security goes with them.
+        Directory.Delete(Staging, recursive: true);
+        Directory.CreateDirectory(Staging);
+        SchemaMirror.Apply(Staging, Target, Exported("Sales"));
+
+        Assert.False(Directory.Exists(Path.Combine(Target, @"Sales\Security")));
+    }
+
+    [Fact]
+    public void AnOldFolderIsRemovedWhenItsObjectsAreWrittenToTheirNewOne()
+    {
+        // SchemaExporter's first run after issue #21's layout: the old folders are never written again.
+        Put(Target, @"Sales\Table Types\dbo.OrderLines.sql");
+        Put(Target, @"Sales\User-Defined Types\dbo.Phone.sql");
+        Put(Target, @"Sales\Schemas\Sales.sql");
+        Put(Staging, @"Sales\Types\User-defined Data Types\dbo.OrderLines.sql");
+        Put(Staging, @"Sales\Types\User-defined Data Types\dbo.Phone.sql");
+        Put(Staging, @"Sales\Security\Schemas\Sales.sql");
+
+        var result = SchemaMirror.Apply(Staging, Target, Exported("Sales"));
+
+        Assert.Equal((3, 3), (result.Added, result.Deleted));
+        Assert.False(Directory.Exists(Path.Combine(Target, @"Sales\Table Types")));
+        Assert.False(Directory.Exists(Path.Combine(Target, @"Sales\User-Defined Types")));
+        Assert.False(Directory.Exists(Path.Combine(Target, @"Sales\Schemas")));
+        Assert.True(InTarget(@"Sales\Types\User-defined Data Types\dbo.Phone.sql"));
+        Assert.True(InTarget(@"Sales\Security\Schemas\Sales.sql"));
+    }
+
+    [Fact]
+    public void AnOldFolderIsKeptWhileItsNewOneIsUnread()
+    {
+        // The old copy is the only copy: deleting it would commit every type as dropped.
+        Put(Target, @"Sales\Table Types\dbo.OrderLines.sql");
+        var scope = Exported("Sales");
+        scope.UnreadFolders.Add(@"Sales\Types\User-defined Data Types");
+
+        SchemaMirror.Apply(Staging, Target, scope);
+
+        Assert.True(InTarget(@"Sales\Table Types\dbo.OrderLines.sql"));
+    }
+
+    [Fact]
+    public void AnOldFolderIsKeptWhileAnObjectInItsNewOneWasNotWritten()
+    {
+        Put(Target, @"Sales\Schemas\Sales.sql");
+        Put(Target, @"Sales\Schemas\Ops.sql");
+        Put(Staging, @"Sales\Security\Schemas\Ops.sql");
+        var scope = Exported("Sales");
+        scope.UnwrittenFiles.Add(@"Sales\Security\Schemas\Sales.sql");
+
+        SchemaMirror.Apply(Staging, Target, scope);
+
+        Assert.True(InTarget(@"Sales\Schemas\Sales.sql"));
+        Assert.True(InTarget(@"Sales\Security\Schemas\Ops.sql"));
+    }
+
+    [Fact]
+    public void ADroppedDatabaseLosesItsNestedAndOldFoldersToo()
+    {
+        Put(Target, @"Gone\Security\Users\Ann.sql");
+        Put(Target, @"Gone\Schemas\Sales.sql");
+        var scope = new MirrorScope();
+        scope.DroppedDatabases.Add("Gone");
+
+        var result = SchemaMirror.Apply(Staging, Target, scope);
+
+        Assert.Equal(2, result.Deleted);
+        Assert.False(Directory.Exists(Path.Combine(Target, "Gone")));
+    }
 }

@@ -12,10 +12,15 @@ namespace SQLExtended.SchemaCompare.Engine;
 /// </summary>
 public static class SourceLoader
 {
-    /// <summary>The export's type folders (<c>ExportFileNaming.TypeFolders</c>), used only to recognise an export.</summary>
+    /// <summary>
+    /// The export's type folders (<c>ExportFileNaming.TypeFolders</c>, then its <c>RenamedFolders</c> so an export taken
+    /// before issue #21's layout still counts), used only to recognise an export.
+    /// </summary>
     private static readonly string[] ExportFolders =
     {
-        "Tables", "Views", "Stored Procedures", "Functions", "Table Types", "User-Defined Types", "Sequences", "Synonyms", "Schemas", "Database Triggers",
+        "Tables", "Views", "Synonyms", "Stored Procedures", "Functions", "Assemblies", @"Types\User-defined Data Types", "Sequences",
+        @"Security\Users", @"Security\Roles", @"Security\Schemas", "Database Triggers",
+        "Table Types", "User-Defined Types", "Schemas",
     };
 
     public sealed class Source
