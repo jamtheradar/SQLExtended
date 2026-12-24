@@ -1,4 +1,4 @@
-﻿# Localization
+# Localization
 
 The interface is English and Simplified Chinese. Which one a session runs in is the shell's UI culture — there is
 no language setting, because the SSMS language pack already is that setting.
@@ -72,7 +72,12 @@ every new command. Doing it properly needs a way round both, and a Chinese SSMS 
 ## Where the migration stands
 
 This branch starts with the History window, the code-built main menu and the History tool window's
-caption. `No_chinese_entry_is_an_untranslated_copy_of_english` checks every entry already. `LocalizationTests.No_user_visible_text_is_left_in_code` and
+caption. The Settings dialog follows: its tab labels, field captions, tooltips, the messages its code
+shows, the schema-cache status bar at every producer and the file-dialog filters. Its tabs carry a stable
+`Tag` (`Snippets`, `History`, …) because `SettingsCommand` opens one by tag — the header is localised, so
+matching on it would stop finding the Snippets tab in any non-English UI. `TxtCacheStatus` renders
+`CacheState` through the `CacheState_*` keys rather than the enum name.
+`No_chinese_entry_is_an_untranslated_copy_of_english` checks every entry already. `LocalizationTests.No_user_visible_text_is_left_in_code` and
 `No_english_is_left_in_xaml_display_attributes` only inspect files that already reference the catalogue
 (`Loc.Instance` / `loc:Loc`), so a window that has not been converted yet is not reported; converting it
 brings it under the guard. The last window converted flips both tests to the whole tree.

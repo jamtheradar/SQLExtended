@@ -1,6 +1,7 @@
 using System;
 using SQLExtended.Cache;
 using SQLExtended.Cache.Models;
+using SQLExtended.Localization;
 using Microsoft.VisualStudio.Shell;
 using Microsoft.VisualStudio.Shell.Interop;
 
@@ -8,7 +9,6 @@ namespace SQLExtended;
 
 /// <summary>
 /// Shows schema cache state in the VS/SSMS status bar.
-/// Displays messages like "Schema: Loading AdventureWorks..." or "Schema: Ready (423 objects)".
 /// </summary>
 internal static class CacheStatusBar
 {
@@ -43,11 +43,11 @@ internal static class CacheStatusBar
     {
         string message = args.NewState switch
         {
-            CacheState.Ready => $"Schema: Ready \u2014 {args.DatabaseName} ({args.ObjectCount:N0} objects)",
-            CacheState.Loading => $"Schema: Loading {args.DatabaseName}...",
-            CacheState.Error => $"Schema: Error loading {args.DatabaseName}",
-            CacheState.Stale => $"Schema: {args.DatabaseName} (stale)",
-            _ => "Schema: Not loaded"
+            CacheState.Ready => Loc.Instance.Format("CacheStatus_Ready", args.DatabaseName, args.ObjectCount),
+            CacheState.Loading => Loc.Instance.Format("CacheStatus_Loading", args.DatabaseName),
+            CacheState.Error => Loc.Instance.Format("CacheStatus_Error", args.DatabaseName),
+            CacheState.Stale => Loc.Instance.Format("CacheStatus_Stale", args.DatabaseName),
+            _ => Loc.Instance["CacheStatus_NotLoaded"]
         };
 
         SetText(message);

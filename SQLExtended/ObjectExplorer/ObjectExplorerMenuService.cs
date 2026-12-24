@@ -2,6 +2,7 @@ using Microsoft.SqlServer.Management.UI.VSIntegration.ObjectExplorer;
 using Microsoft.VisualStudio.Shell;
 using Microsoft.VisualStudio.Shell.Interop;
 using SQLExtended.Cache;
+using SQLExtended.Localization;
 using SQLExtended.Export;
 using SQLExtended.Search;
 using SQLExtended.Validation;
@@ -256,14 +257,14 @@ internal static class ObjectExplorerMenuService
         if (string.IsNullOrEmpty(ctx.ConnectionString) || string.IsNullOrEmpty(ctx.Database))
             return;
 
-        CacheStatusBar.SetText($"Schema: Refreshing {ctx.Database}...");
+        CacheStatusBar.SetText(Loc.Instance.Format("L_Schema_Refreshing_0_f46e7c92", ctx.Database));
         _ = Task.Run(async () =>
             await SchemaCache.Instance.LoadDatabaseAsync(ctx.ConnectionString, ctx.Database, forceFullRefresh: true));
     }
 
     private static void RefreshAll()
     {
-        CacheStatusBar.SetText("Schema: Refreshing all databases...");
+        CacheStatusBar.SetText(Loc.Instance["L_Schema_Refreshing_all_databases_729af9d1"]);
         SchemaCache.Instance.RefreshAllAsync();
     }
 
@@ -288,17 +289,17 @@ internal static class ObjectExplorerMenuService
 
         string connStr = ctx.ConnectionString;
         string db = ctx.Database;
-        CacheStatusBar.SetText($"Schema: Exporting {db}...");
+        CacheStatusBar.SetText(Loc.Instance.Format("CacheStatus_Exporting", db));
         _ = Task.Run(() =>
         {
             try
             {
                 SchemaExportService.ExportDatabase(connStr, db, path);
-                CacheStatusBar.SetText($"Schema: Exported {db}");
+                CacheStatusBar.SetText(Loc.Instance.Format("CacheStatus_Exported", db));
             }
             catch (Exception ex)
             {
-                CacheStatusBar.SetText("Schema: Export failed");
+                CacheStatusBar.SetText(Loc.Instance["CacheStatus_ExportFailed"]);
                 _ = ShowErrorAsync($"Export failed: {ex.Message}");
             }
         });
@@ -313,17 +314,17 @@ internal static class ObjectExplorerMenuService
         string connStr = ctx.ConnectionString;
         string schema = ctx.Schema;
         string name = ctx.ObjectName;
-        CacheStatusBar.SetText($"Schema: Exporting {ctx.QualifiedObjectName}...");
+        CacheStatusBar.SetText(Loc.Instance.Format("CacheStatus_Exporting", ctx.QualifiedObjectName));
         _ = Task.Run(() =>
         {
             try
             {
                 SchemaExportService.ExportObject(connStr, schema, name, path);
-                CacheStatusBar.SetText("Schema: Export complete");
+                CacheStatusBar.SetText(Loc.Instance["CacheStatus_ExportComplete"]);
             }
             catch (Exception ex)
             {
-                CacheStatusBar.SetText("Schema: Export failed");
+                CacheStatusBar.SetText(Loc.Instance["CacheStatus_ExportFailed"]);
                 _ = ShowErrorAsync($"Export failed: {ex.Message}");
             }
         });

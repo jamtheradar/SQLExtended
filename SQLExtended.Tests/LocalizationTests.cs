@@ -44,6 +44,7 @@ public sealed class LocalizationTests
     private static readonly HashSet<string> KeptInEnglish = new(StringComparer.Ordinal)
     {
         "SQLExtended", "ScriptCast", "SSMS", "SQL", "T-SQL", "Always", "On", "IN", "INSERT", "ON", "Excel", "Entra",
+        "IntelliSense", "CREATE", "ALTER", "OR",
     };
 
     [Fact]
@@ -228,7 +229,11 @@ public sealed class LocalizationTests
 
     /// <summary>A word of English (two or more Latin letters) that is not one of <see cref="KeptInEnglish"/>.</summary>
     private static bool HasEnglishWords(string text) =>
-        Regex.Matches(text ?? string.Empty, @"[A-Za-z][A-Za-z\-]+").Cast<Match>().Any(word => !KeptInEnglish.Contains(word.Value));
+        !IsPlaceholderToken(text) && Regex.Matches(text ?? string.Empty, @"[A-Za-z][A-Za-z\-]+").Cast<Match>().Any(word => !KeptInEnglish.Contains(word.Value));
+
+    /// <summary>A snippet placeholder such as $date$ is a token, not an English word.</summary>
+    private static bool IsPlaceholderToken(string text) =>
+        Regex.IsMatch(text ?? string.Empty, @"^\$[A-Za-z_]+\$$");
 
     /// <summary>Two or more words of letters, which is what a sentence has and an identifier, keyword or path does not.</summary>
     private static bool ReadsAsProse(string text)

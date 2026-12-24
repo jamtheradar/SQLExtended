@@ -1,6 +1,7 @@
 using System;
 using System.ComponentModel.Design;
 using SQLExtended.Cache;
+using SQLExtended.Localization;
 using Microsoft.VisualStudio.Shell;
 using Microsoft.VisualStudio.Shell.Interop;
 using Task = System.Threading.Tasks.Task;
@@ -60,7 +61,7 @@ internal sealed class RefreshCacheCommand
         }
 
         var cache = SchemaCache.Instance;
-        CacheStatusBar.SetText($"Schema: Refreshing {database}...");
+        CacheStatusBar.SetText(Loc.Instance.Format("L_Schema_Refreshing_0_f46e7c92", database));
         _ = Task.Run(async () =>
         {
             await cache.LoadDatabaseAsync(connectionString, database, forceFullRefresh: true);
@@ -72,7 +73,7 @@ internal sealed class RefreshCacheCommand
         ThreadHelper.ThrowIfNotOnUIThread();
 
         var cache = SchemaCache.Instance;
-        CacheStatusBar.SetText("Schema: Refreshing all databases...");
+        CacheStatusBar.SetText(Loc.Instance["L_Schema_Refreshing_all_databases_729af9d1"]);
         cache.RefreshAllAsync();
     }
 
@@ -82,7 +83,7 @@ internal sealed class RefreshCacheCommand
 
         SchemaCache.Instance.ClearAll();
         SchemaQueryService.ClearCache();
-        CacheStatusBar.SetText("Schema: Cache cleared");
+        CacheStatusBar.SetText(Loc.Instance["L_Schema_Cache_cleared_ea81ed79"]);
     }
 
     private void ShowMessage(string title, string message)
